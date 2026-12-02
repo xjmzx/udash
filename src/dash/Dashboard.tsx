@@ -9,7 +9,7 @@ import {
   A,
   DATE_COLS,
   DATE_ROWS,
-  GAP,
+  GROUP_COLS,
   GROUP_H,
   GROUP_W,
   HL_RADIUS,
@@ -81,7 +81,7 @@ function Stage({ bg, children }: { bg: Rgb; children: ReactNode }) {
 }
 
 // ---------------------------------------------------------------------------
-// Static layer: mini-tile lattice, weekend side tiles, group outlines
+// Static layer: mini-tile lattice, group outlines
 
 /** Each mini-tile is its own element with its own wash, so a tile-flash
  *  effect can come back later without reworking the layout. */
@@ -104,39 +104,23 @@ const Lattice = memo(function Lattice({ pal }: { pal: Palette }) {
       );
     }
   }
-  // Weekend brackets: one tile-wide column each side, fading away from
-  // the lattice, no outline.
-  const weekendH = 2 * MINI + GAP;
-  const weekend = (x: number, y: number, towardRight: boolean) => {
-    const mask = `linear-gradient(to ${towardRight ? "right" : "left"}, transparent, black)`;
-    return (
-      <div
-        key={`wk-${x}-${y}`}
-        style={{
-          ...box({ x, y, w: MINI, h: weekendH }),
-          background: rgba(pal.mauve, A.tileFaint),
-          borderRadius: HL_RADIUS,
-          maskImage: mask,
-          WebkitMaskImage: mask,
-        }}
-      />
-    );
-  };
-  const weekends = [0, 2, 4, 6].flatMap((r) => [
-    weekend(LAT_X - PITCH, LAT_Y + r * PITCH, true),
-    weekend(LAT_X + LAT_W + GAP, LAT_Y + r * PITCH, false),
-  ]);
-  const outlines = OUTLINED.map((k) => (
-    <div
-      key={`ol-${k}`}
-      style={{ ...box(RECTS[k]), boxSizing: "border-box", border: `1px solid ${rgba(pal.net)}`, borderRadius: HL_RADIUS }}
-    />
-  ));
+  // pong's weekend brackets — a faded tile-wide column each side of the
+  // lattice — are gone: Saturday and Sunday have columns of their own.
+  return <>{tiles}</>;
+});
+
+/** The group frames, drawn with the clock view's cards: they outline those
+ *  cards, and a card spans three tile columns where a day cell spans two, so
+ *  in the calendar view they cut across the day grid for nothing. */
+const GroupOutlines = memo(function GroupOutlines({ pal }: { pal: Palette }) {
   return (
     <>
-      {tiles}
-      {weekends}
-      {outlines}
+      {OUTLINED.map((k) => (
+        <div
+          key={`ol-${k}`}
+          style={{ ...box(RECTS[k]), boxSizing: "border-box", border: `1px solid ${rgba(pal.net)}`, borderRadius: HL_RADIUS }}
+        />
+      ))}
     </>
   );
 });
@@ -353,17 +337,18 @@ function Cards({ snap, pal }: { snap: Snapshot; pal: Palette }) {
 }
 
 // ---------------------------------------------------------------------------
-// Week strip (clock view: this week; calendar view: four weeks)
+// Week strip, Monday to Sunday (clock view: this week; calendar view: four weeks)
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 const isoDate = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const dayNumber = (d: Date) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000);
 
-/** Mon-Fri: this week's Monday. Sat-Sun: next Monday. */
+/** This week's Monday. pong skipped to next Monday over the weekend, since
+ *  Saturday and Sunday had nowhere to go; they have cells now, so the strip
+ *  always holds today. */
 function calendarAnchor(today: Date): Date {
   const wd = (today.getDay() + 6) % 7; // Monday = 0
-  const shift = wd <= 4 ? -wd : 7 - wd;
-  return new Date(today.getFullYear(), today.getMonth(), today.getDate() + shift);
+  return new Date(today.getFullYear(), today.getMonth(), today.getDate() - wd);
 }
 
 const CHIP = { padX: 11, padY: 7, radius: 9, padRight: 12, padLeft: 12, dateGap: 16, eventGap: 6, lineGap: 2, maxLabels: 4 };
@@ -405,7 +390,11 @@ function WeekStrip({ cal, pal, view, washPriority, now }: { cal: CalendarState; 
       washes.push(
         <div
           key={`w-${key}`}
-          style={{ ...box({ x: tx - 2 * PITCH, y: ty, w: GROUP_W, h: GROUP_H }), background: rgba(wash, dayWashAlpha(delta)), borderRadius: HL_RADIUS }}
+          style={{
+            ...box({ x: tx - (GROUP_COLS - 1) * PITCH, y: ty, w: GROUP_W, h: GROUP_H }),
+            background: rgba(wash, dayWashAlpha(delta)),
+            borderRadius: HL_RADIUS,
+          }}
         />,
       );
 
@@ -664,6 +653,7 @@ export default function Dashboard({ snap, pal, ident }: { snap: Snapshot | null;
   return (
     <Stage bg={pal.bg}>
       <Lattice pal={pal} />
+      {clockView && <GroupOutlines pal={pal} />}
       {clockView && <CardTints pal={pal} />}
       {clockView && <PaletteCard />}
       {clockView && <HostCard pal={pal} ident={ident} />}

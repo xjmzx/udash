@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+- The calendar shows a **full seven-day week**, Monday to Sunday, in both
+  views: four weeks of seven in the calendar view, this week across the top
+  of the clock view. Saturday and Sunday had no cells before, so events on
+  them were fetched and never drawn.
+- The lattice behind it diverges from pong for the first time: tiles are
+  100px, not 92, giving 14 columns instead of 15 — seven 2-column day cells
+  of 220×220 rather than five 3-column cells, in the same outer rectangle
+  (1660×940). pong's faded weekend brackets either side of the lattice are
+  gone with the reason for them.
+- The cards stay on the tile grid, but five of them do not divide fourteen
+  columns, so the **network card is two columns where the other four are
+  three**. Measured at their own fonts, the other four need 247–311px and
+  would ellipsise their labels at 220 ("TODAY" became "TO…"); the network
+  card's rows — a 3-4 letter caption against UP / OFF / — — need at most 204.
+  Worth knowing for the planned Mullvad row: "MULLVAD DOWN" measures 306 and
+  would be truncated there.
+- The group frames moved off the static layer and are drawn with the clock
+  view's cards. They outline those cards, and a card spans three tile columns
+  where a day cell spans two, so in the calendar view they were cutting across
+  the day grid for nothing.
+- Over the weekend the strip no longer jumps to next Monday; it stays on this
+  week, so today is always on it.
+
 ## 0.2.1 — 2026-11-04
 
 - Release workflow: a `v*` tag now also builds a macOS arm64 `.dmg` and

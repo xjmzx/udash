@@ -42,6 +42,12 @@ Rust core with GTK4 + SwiftUI shells (about twice the UI work).
   clock · `user@host` + version card) and the bottom band (temperatures · air
   quality · forecast · chain · network), the graph-paper sub-grid and the
   group highlight frames. pong's geometry constants are the reference.
+  **Changed since (see the changelog):** the calendar shows seven days, not
+  five, so the sub-grid is 14 columns of 100px tiles rather than 15 of 92px,
+  a day cell is 2×2 tiles, and the network card is two tile columns where the
+  other four bottom cards are three (five cards do not divide fourteen
+  columns). Everything else — the bands, the arrangement, every card on the
+  tile grid — is still pong's.
 - **Themes:** fizx and upleb, alternating on each launch, pinned by
   `theme.json` `{"mode": "fizx" | "upleb" | "alternate"}`. The palette is
   pong's, which mirrors the suite's `index.css`. This is an existing colour
