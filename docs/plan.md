@@ -177,10 +177,25 @@ Noted 2026-10-24. Not started.
 
 ## Future direction: for other users
 
-- **Subscribing to a calendar in the app.** Add, recolour and remove
-  calendars (name, secret ICS URL, colour) from the UI rather than by
-  editing `calendars.json`; the app writes the file (0600) and never shows
-  a stored URL in full. `wash_priority` set the same way.
+- **Adding a calendar: the command line is the answer for now** — decided
+  2026-12-03, after `udash --add-calendar` was used to add a real calendar on
+  macOS and found to do the job. It covers the two platforms that matter,
+  Linux and macOS, so the settings panel that used to head this list is no
+  longer queued behind anything. Testing continues; build further only if the
+  CLI turns out to fall short in use, not on the assumption that it will.
+  - **If it does, a panel is not the only shape.** Importing a file —
+    `udash --import-calendars <file>`, or a drop target in the window — would
+    reuse the same validated write path and suits adding several at once,
+    which is how calendars actually arrive. Worth preferring to a panel on
+    effort alone.
+  - A panel is still the only route on **Windows**, where the release build
+    has no console and `--add-calendar` prints nothing. That is not a reason
+    to build one: Windows is not a priority (see *Still open*).
+  - Whatever comes next should reuse `calendar::insert_calendar` and
+    `add_to_file` rather than writing the file again: atomic write, mode
+    0600, duplicate name and address guards, unknown colours refused, every
+    other key in the file left as it was, and a stored URL never shown in
+    full. `wash_priority` the same way.
 - **Configurable services.** Move the hard-coded units and port checks
   (BTCD / ELEC / NGNX / TOR on Linux, brew and port probes on macOS) into a
   `services.json` whose default matches today's cards, then give it a UI.
@@ -211,6 +226,9 @@ Kept from the rebuild plan, for when the lock comes back.
 ## Still open
 
 - **Windows build** — cheap with Tauri; drop it if no longer wanted.
+  Linux and macOS are what matter (restated 2026-12-03); Windows is not
+  a priority, which is why the console gap in the calendar commands is
+  recorded rather than worked around.
 - **GitHub repo** — not created yet. **Public, as long as all private data
   stays local** (decided 2026-10-24). If anything private ever has to be
   committed to the repo, the repo goes private instead. In practice:
