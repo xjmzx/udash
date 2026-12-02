@@ -8,7 +8,6 @@ export interface Identity {
   user: string;
   host: string;
   version: string;
-  wash_priority: string[];
 }
 
 /** True inside the Tauri window; false in a plain browser (vite dev). */

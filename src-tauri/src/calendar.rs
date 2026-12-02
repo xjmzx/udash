@@ -24,6 +24,9 @@ use crate::config;
 use crate::ics::{self, Instance, When};
 
 pub const REFRESH: Duration = Duration::from_secs(10 * 60);
+/// How often the poller stats `calendars.json` to notice an edit. One stat,
+/// so an added calendar appears within a couple of seconds.
+pub const CONFIG_TICK: Duration = Duration::from_secs(2);
 const TIMEOUT: Duration = Duration::from_secs(10);
 const LOOKBACK_DAYS: i64 = 7;
 const LOOKAHEAD_DAYS: i64 = 35;
@@ -84,6 +87,14 @@ pub fn load_config() -> CalFile {
         .and_then(|s| serde_json::from_str::<CalFile>(&s).ok())
         .unwrap_or_default()
 }
+
+/// The palette names `color` accepts, for the CLI's prompt and, later, the
+/// settings panel's swatches. Kept in step with the match below by a test.
+pub const COLOR_NAMES: [&str; 22] = [
+    "tomato", "flamingo", "tangerine", "pumpkin", "mango", "banana", "citron", "avocado", "pistachio", "basil",
+    "sage", "eucalyptus", "peacock", "cobalt", "blueberry", "lavender", "wisteria", "amethyst", "grape",
+    "graphite", "birch", "cocoa",
+];
 
 /// Google Calendar's named palette (approximate RGB), or "#rrggbb".
 pub fn color(name: Option<&str>) -> Option<[u8; 3]> {
@@ -176,9 +187,21 @@ pub struct CalendarState {
     /// timed events by start.
     pub by_date: BTreeMap<NaiveDate, Vec<DayEvent>>,
     pub updated: Option<DateTime<Utc>>,
+    /// From calendars.json: calendar names whose colour tints a day in the
+    /// week strip, highest first. It travels with the rest of the calendar
+    /// state rather than with the identity card, so editing it reaches the
+    /// window on the next poll instead of at the next launch.
+    pub wash_priority: Vec<String>,
 }
 
 impl CalendarState {
+    /// The wash priority, which `build` leaves empty since it is config
+    /// rather than anything fetched.
+    pub fn with_wash(mut self, wash: Vec<String>) -> Self {
+        self.wash_priority = wash;
+        self
+    }
+
     pub fn starting(cfgs: &[CalConfig]) -> Self {
         CalendarState {
             status: if cfgs.is_empty() { Status::NoConfig } else { Status::Starting },
@@ -193,6 +216,7 @@ impl CalendarState {
                 .collect(),
             by_date: BTreeMap::new(),
             updated: None,
+            wash_priority: Vec::new(),
         }
     }
 }
@@ -286,6 +310,7 @@ where
         calendars,
         by_date,
         updated: Some(now),
+        wash_priority: Vec::new(),
     }
 }
 
@@ -315,6 +340,127 @@ pub async fn fetch_one(client: &reqwest::Client, cfg: &CalConfig, now: DateTime<
         now + Span::days(LOOKAHEAD_DAYS),
         &chrono::Local,
     ))
+}
+
+// ---------------------------------------------------------------------------
+// Writing: `udash --add-calendar` today, the settings panel later
+
+/// A cheap fingerprint of `calendars.json`: modified time and length. The
+/// calendar poller compares it each tick, so an edit — by hand or by
+/// `--add-calendar` — is picked up without a file watcher and without a
+/// restart.
+pub fn config_stamp() -> Option<(std::time::SystemTime, u64)> {
+    let m = fs::metadata(config_path()).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+/// A stored URL as it is safe to print: the host and how long the address
+/// is, nothing more. The whole string is a secret — anyone holding it can
+/// read the calendar — so nothing in udash ever shows part of one. Showing
+/// the tail would be no safer and no more use either: every Google secret
+/// address ends "/basic.ics", so five of them would read alike. The name
+/// beside it is what tells calendars apart.
+pub fn mask_url(url: &str) -> String {
+    let url = url.trim();
+    if url.is_empty() {
+        return "(no address)".into();
+    }
+    let host = url.split("://").nth(1).and_then(|rest| rest.split('/').next()).unwrap_or("?");
+    format!("{host} · {}-character address", url.chars().count())
+}
+
+/// Insert one calendar into a parsed `calendars.json`, leaving every other
+/// key alone — the template's `_comment` included, and anything a later
+/// version puts there. Pure, so the rules are testable without a config
+/// folder; `add_to_file` is the one that touches disk.
+pub fn insert_calendar(
+    doc: &mut serde_json::Value,
+    name: &str,
+    url: &str,
+    color_name: Option<&str>,
+    wash: bool,
+) -> Result<(), String> {
+    let name = name.trim();
+    let url = url.trim();
+    if name.is_empty() {
+        return Err("a calendar needs a name".into());
+    }
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("a calendar URL starts with https:// — paste the secret iCal address".into());
+    }
+    let color_name = color_name.map(str::trim).filter(|c| !c.is_empty());
+    if let Some(c) = color_name {
+        if color(Some(c)).is_none() {
+            return Err(format!("{c:?} is not a colour udash knows; try a Google palette name or #rrggbb"));
+        }
+    }
+    if doc.is_null() {
+        *doc = serde_json::json!({});
+    }
+    let obj = doc.as_object_mut().ok_or("calendars.json does not hold a JSON object")?;
+    let list = obj
+        .entry("calendars")
+        .or_insert_with(|| serde_json::json!([]))
+        .as_array_mut()
+        .ok_or("the \"calendars\" key is not a list")?;
+    for c in list.iter() {
+        if c.get("name").and_then(|v| v.as_str()).map(str::trim) == Some(name) {
+            return Err(format!("a calendar called {name:?} is already there"));
+        }
+        if c.get("url").and_then(|v| v.as_str()).map(str::trim) == Some(url) {
+            return Err("that address is already on the list".into());
+        }
+    }
+    let mut entry = serde_json::Map::new();
+    entry.insert("name".into(), name.into());
+    entry.insert("url".into(), url.into());
+    if let Some(c) = color_name {
+        entry.insert("color".into(), c.into());
+    }
+    list.push(serde_json::Value::Object(entry));
+    if wash {
+        let w = obj
+            .entry("wash_priority")
+            .or_insert_with(|| serde_json::json!([]))
+            .as_array_mut()
+            .ok_or("the \"wash_priority\" key is not a list")?;
+        if !w.iter().any(|v| v.as_str().map(str::trim) == Some(name)) {
+            w.push(name.into());
+        }
+    }
+    Ok(())
+}
+
+/// Read, insert, write back. The write is atomic — a temporary file beside
+/// it, then a rename — so an interrupted write cannot leave a half-written
+/// config where five calendars used to be.
+pub fn add_to_file(name: &str, url: &str, color_name: Option<&str>, wash: bool) -> Result<(), String> {
+    let path = config_path();
+    let text = fs::read_to_string(&path).unwrap_or_else(|_| "{}".into());
+    let mut doc: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| format!("{} is not valid JSON ({e}) — fix it by hand first", path.display()))?;
+    insert_calendar(&mut doc, name, url, color_name, wash)?;
+    write_private(&path, &(serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())? + "\n"))
+}
+
+/// Write 0600 where the OS has modes. On Windows the file has no such bit
+/// and leans on the user profile's own permissions instead.
+fn write_private(path: &std::path::Path, body: &str) -> Result<(), String> {
+    use std::io::Write;
+    let tmp = path.with_extension("json.tmp");
+    {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+        f.write_all(body.as_bytes()).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+        let _ = f.sync_all();
+    }
+    fs::rename(&tmp, path).map_err(|e| format!("cannot replace {}: {e}", path.display()))
 }
 
 // ---------------------------------------------------------------------------
@@ -416,5 +562,73 @@ mod tests {
         let s = state_at("2026-10-20T07:00:00Z");
         let call = s.by_date[&d(10, 22)].iter().find(|e| e.summary == "Call").unwrap();
         assert_eq!(call.time.as_deref(), Some("11:00")); // 10:00Z in BST
+    }
+
+    // --- writing calendars.json -------------------------------------------
+
+    fn doc(json: &str) -> serde_json::Value {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn insert_leaves_every_other_key_alone() {
+        let mut d = doc(r#"{"_comment":"keep me","calendars":[{"name":"Jog","url":"https://x/a.ics"}],"wash_priority":["Jog"]}"#);
+        insert_calendar(&mut d, "Work", "https://example.test/secret/basic.ics", Some("cobalt"), false).unwrap();
+        assert_eq!(d["_comment"], "keep me");
+        assert_eq!(d["calendars"].as_array().unwrap().len(), 2);
+        assert_eq!(d["calendars"][1]["color"], "cobalt");
+        // without the flag the wash priority is untouched
+        assert_eq!(d["wash_priority"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn insert_into_the_first_run_template() {
+        let mut d = doc(r#"{"_comment":"c","calendars":[],"wash_priority":[]}"#);
+        insert_calendar(&mut d, " Work ", "https://example.test/a.ics", None, true).unwrap();
+        assert_eq!(d["calendars"][0]["name"], "Work"); // trimmed
+        assert!(d["calendars"][0].get("color").is_none()); // no key rather than null
+        assert_eq!(d["wash_priority"][0], "Work");
+    }
+
+    #[test]
+    fn insert_refuses_duplicates_and_nonsense() {
+        let mut d = doc(r#"{"calendars":[{"name":"Jog","url":"https://x/a.ics"}]}"#);
+        assert!(insert_calendar(&mut d, "Jog", "https://x/b.ics", None, false).is_err(), "duplicate name");
+        assert!(insert_calendar(&mut d, "Other", "https://x/a.ics", None, false).is_err(), "duplicate url");
+        assert!(insert_calendar(&mut d, "", "https://x/c.ics", None, false).is_err(), "no name");
+        assert!(insert_calendar(&mut d, "Two", "x/c.ics", None, false).is_err(), "not a url");
+        assert!(insert_calendar(&mut d, "Two", "https://x/c.ics", Some("puce"), false).is_err(), "unknown colour");
+        assert!(insert_calendar(&mut d, "Two", "https://x/c.ics", Some("#ff8800"), false).is_ok(), "hex colour");
+        assert_eq!(d["calendars"].as_array().unwrap().len(), 2, "only the valid one landed");
+    }
+
+    #[test]
+    fn insert_adds_a_wash_name_once() {
+        let mut d = doc(r#"{"calendars":[],"wash_priority":["Work"]}"#);
+        insert_calendar(&mut d, "Work", "https://x/a.ics", None, true).unwrap();
+        assert_eq!(d["wash_priority"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn insert_refuses_a_config_that_is_not_an_object() {
+        let mut d = doc("[]");
+        assert!(insert_calendar(&mut d, "Work", "https://x/a.ics", None, false).is_err());
+    }
+
+    #[test]
+    fn every_named_colour_resolves() {
+        for n in COLOR_NAMES {
+            assert!(color(Some(n)).is_some(), "{n} is listed but not matched");
+        }
+    }
+
+    #[test]
+    fn masked_urls_keep_the_secret() {
+        let url = "https://calendar.google.com/calendar/ical/abcdef0123456789/private-0123456789abcdef/basic.ics";
+        let m = mask_url(url);
+        assert!(m.starts_with("calendar.google.com "), "{m}");
+        assert!(!m.contains("abcdef"), "{m}");
+        assert!(m.contains(&url.len().to_string()), "{m}");
+        assert_eq!(mask_url("  "), "(no address)");
     }
 }

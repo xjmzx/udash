@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+- **Calendars can be added without editing JSON**: `udash --add-calendar`
+  asks for the name, the secret iCal address and a colour, fetches the feed
+  once to check it answers and parses, then writes it into `calendars.json`.
+  The address is typed at a prompt rather than passed as an argument, so it
+  stays out of shell history and the process list; the write is atomic (a
+  temporary file beside it, then a rename) and keeps mode 0600. Duplicate
+  names and addresses are refused, unknown colours are refused, and every
+  other key in the file — the template's `_comment` included — is left alone.
+- `udash --list-calendars` shows what is configured. An address is printed as
+  its host and length only: showing the tail would be no safer and no more
+  use either, since every Google secret address ends "/basic.ics".
+- **calendars.json is re-read while udash runs**, so a calendar added by hand
+  or by `--add-calendar` appears within a couple of seconds instead of at the
+  next launch. The poller stats the file on a short tick; on a change it
+  fetches only calendars it has no events for, so an edit costs one request
+  rather than one per calendar, and a removed calendar's events are dropped.
+  Events are now kept per URL rather than per position, so adding or removing
+  one cannot shuffle another's events onto the wrong name.
+- An unconfigured udash no longer gives up. The calendar loop used to log
+  "no calendars configured" and return, so the first calendar ever added did
+  nothing until a restart.
+- `wash_priority` moved from the identity card to the calendar state, so
+  editing it also takes effect without a relaunch.
+- Known gap on Windows: the release build has no console, so the two new
+  commands print nothing there. The settings panel is the fix; until then
+  Windows means editing the file by hand.
+
 ## 0.3.0 — 2026-12-03
 
 - The calendar shows a **full seven-day week**, Monday to Sunday, in both

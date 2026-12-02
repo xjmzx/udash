@@ -6,6 +6,7 @@ mod services;
 mod theme;
 mod weather;
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -42,8 +43,6 @@ struct Identity {
     user: String,
     host: String,
     version: &'static str,
-    /// From calendars.json: calendar names that tint a day, highest first.
-    wash_priority: Vec<String>,
 }
 
 #[tauri::command]
@@ -62,6 +61,108 @@ pub fn list_cities() {
     cities::print_list(&weather::config_path());
 }
 
+/// Read one line from the terminal, trimmed.
+fn prompt(label: &str) -> String {
+    use std::io::Write;
+    print!("{label}");
+    let _ = std::io::stdout().flush();
+    let mut line = String::new();
+    match std::io::stdin().read_line(&mut line) {
+        Ok(_) => line.trim().to_string(),
+        Err(_) => String::new(),
+    }
+}
+
+fn yes(answer: &str) -> bool {
+    matches!(answer.to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
+/// `udash --list-calendars`: what is configured, each secret address masked.
+pub fn list_calendars() {
+    config::init();
+    calendar::ensure_config();
+    let file = calendar::load_config();
+    println!("{}", calendar::config_path().display());
+    if file.calendars.is_empty() {
+        println!("  (none yet — add one with `udash --add-calendar`)");
+    }
+    for c in &file.calendars {
+        let colour = c.color.clone().unwrap_or_else(|| "theme mauve".into());
+        println!("  {:<14} {:<12} {}", c.name, colour, calendar::mask_url(&c.url));
+    }
+    let wash = if file.wash_priority.is_empty() { "(none)".to_string() } else { file.wash_priority.join(" > ") };
+    println!("  day tint, highest first: {wash}");
+}
+
+/// `udash --add-calendar`: ask for a name, the secret iCal address and a
+/// colour, check the feed answers and parses, then write it into
+/// calendars.json. The address is typed at a prompt rather than passed as an
+/// argument, so it stays out of shell history and the process list. Returns
+/// the process's exit code.
+pub fn add_calendar() -> i32 {
+    config::init();
+    calendar::ensure_config();
+    println!("Adding a calendar to {}", calendar::config_path().display());
+    println!("The address is Google Calendar > Settings and sharing > Integrate calendar >");
+    println!("\"Secret address in iCal format\". It is a password in all but name: the file");
+    println!("stays private, and udash never prints one in full.");
+    println!();
+
+    let name = prompt("Name (shown on the event chips): ");
+    if name.is_empty() {
+        eprintln!("no name given, nothing added");
+        return 2;
+    }
+    let url = prompt("Secret iCal address: ");
+    if url.is_empty() {
+        eprintln!("no address given, nothing added");
+        return 2;
+    }
+    println!();
+    println!("Colours: {}", calendar::COLOR_NAMES.join(" "));
+    let colour = prompt("Colour (or #rrggbb, blank for the theme's mauve): ");
+    let wash = yes(&prompt("Tint the whole day in the week strip? [y/N]: "));
+    let colour = if colour.is_empty() { None } else { Some(colour) };
+
+    // Check before writing: a mistyped address otherwise fails quietly into
+    // a per-calendar error that only the logs show.
+    let cfg = calendar::CalConfig { name: name.clone(), url: url.clone(), color: colour.clone() };
+    println!();
+    print!("Checking the feed… ");
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("udash/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .expect("http client");
+    match tauri::async_runtime::block_on(calendar::fetch_one(&client, &cfg, chrono::Utc::now())) {
+        // An empty window is not a fault: the feed parsed, there is simply
+        // nothing scheduled in the five weeks udash reads.
+        Ok(inst) if inst.is_empty() => println!("ok — the feed parses; nothing scheduled in the window udash reads"),
+        Ok(inst) => println!("ok — {} events in the window udash reads (7 days back, 35 ahead)", inst.len()),
+        Err(e) => {
+            println!("failed: {e}");
+            if !yes(&prompt("Add it anyway? [y/N]: ")) {
+                eprintln!("nothing added");
+                return 1;
+            }
+        }
+    }
+
+    match calendar::add_to_file(&name, &url, colour.as_deref(), wash) {
+        Ok(()) => {
+            println!();
+            println!("Added {name:?}. A running udash picks it up within a couple of seconds.");
+            list_calendars();
+            0
+        }
+        Err(e) => {
+            eprintln!();
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
 /// `udash --check`: run each fetch once and print the snapshot as JSON,
 /// with no window. For debugging config and connectivity. Uses the same
 /// config folders as the app (`udash-dev` in a debug build).
@@ -70,7 +171,8 @@ pub fn check() {
     weather::ensure_config();
     calendar::ensure_config();
     let weather_cfg = weather::load_config();
-    let cal_cfgs = calendar::load_config().calendars;
+    let cal_file = calendar::load_config();
+    let cal_cfgs = cal_file.calendars;
     let client = reqwest::Client::builder()
         .user_agent(concat!("udash/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -94,16 +196,17 @@ pub fn check() {
             .collect();
         Snapshot {
             weather,
-            calendar: calendar::build(&fetched, now, &chrono::Local),
+            calendar: calendar::build(&fetched, now, &chrono::Local).with_wash(cal_file.wash_priority.clone()),
             services: services::fetch().await,
         }
     });
     println!("{}", serde_json::to_string_pretty(&snap).unwrap());
 }
 
-/// Start the three polling loops. Config is read once, at startup, as pong
-/// did: edit the files and restart.
-fn start_timers(app: &AppHandle, shared: Shared, weather_cfg: weather::WeatherConfig, cal_cfgs: Vec<calendar::CalConfig>) {
+/// Start the three polling loops. The weather and daemon configs are read
+/// once at startup, as pong did; calendars.json is re-read as it changes
+/// (see the calendar loop below).
+fn start_timers(app: &AppHandle, shared: Shared, weather_cfg: weather::WeatherConfig, cal_file: calendar::CalFile) {
     let client = reqwest::Client::builder()
         .user_agent(concat!("udash/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -124,45 +227,96 @@ fn start_timers(app: &AppHandle, shared: Shared, weather_cfg: weather::WeatherCo
     }
 
     // calendars
+    //
+    // calendars.json is re-read whenever it changes, so one added by hand or
+    // by `udash --add-calendar` shows up without a restart. Only a calendar
+    // with no events yet is fetched then, so an edit costs one request
+    // rather than one per calendar, and the rest keep what they have.
     {
-        let (app, shared) = (app.clone(), shared.clone());
+        let (app, shared, client) = (app.clone(), shared.clone(), client.clone());
         tauri::async_runtime::spawn(async move {
-            if cal_cfgs.is_empty() {
-                // Nothing to poll. Logged once so an unconfigured calendar
-                // is not mistaken for a quiet week.
+            let mut cfgs = cal_file.calendars;
+            let mut wash = cal_file.wash_priority;
+            let mut stamp = calendar::config_stamp();
+            // Events and the last error per calendar, keyed by URL rather
+            // than by position: adding or removing one must not shuffle
+            // another calendar's events onto the wrong name.
+            let mut events: HashMap<String, Vec<ics::Instance>> = HashMap::new();
+            let mut errors: HashMap<String, String> = HashMap::new();
+            let mut next_full = tokio::time::Instant::now();
+
+            if cfgs.is_empty() {
+                // Logged once, so an unconfigured calendar is not mistaken
+                // for a quiet week. The loop stays up where pong's returned,
+                // so the first calendar added arrives on the next tick.
                 eprintln!(
-                    "[udash] calendar/no-config path={} — no calendars configured; the calendar stays empty",
+                    "[udash] calendar/no-config path={} — none configured yet; add one with `udash --add-calendar`",
                     calendar::config_path().display()
                 );
-                return;
             }
-            // Last good events per calendar, kept through a failed fetch.
-            let mut last: Vec<Vec<ics::Instance>> = vec![Vec::new(); cal_cfgs.len()];
+
             loop {
-                let now = chrono::Utc::now();
-                let mut errors = Vec::with_capacity(cal_cfgs.len());
-                for (i, cfg) in cal_cfgs.iter().enumerate() {
-                    match calendar::fetch_one(&client, cfg, now).await {
+                let reloaded = {
+                    let current = calendar::config_stamp();
+                    if current == stamp {
+                        false
+                    } else {
+                        stamp = current;
+                        let file = calendar::load_config();
+                        cfgs = file.calendars;
+                        wash = file.wash_priority;
+                        // Drop what belongs to calendars that have gone.
+                        let live: HashSet<String> = cfgs.iter().map(|c| c.url.trim().to_string()).collect();
+                        events.retain(|url, _| live.contains(url));
+                        errors.retain(|url, _| live.contains(url));
+                        eprintln!("[udash] calendar/config-reloaded n={}", cfgs.len());
+                        true
+                    }
+                };
+
+                let full = tokio::time::Instant::now() >= next_full;
+                let mut fetched_any = false;
+                for cfg in &cfgs {
+                    let key = cfg.url.trim().to_string();
+                    // A calendar already holding events waits for the next
+                    // full cycle; a failed one holds an empty entry, so it
+                    // retries then too rather than every tick.
+                    if !full && events.contains_key(&key) {
+                        continue;
+                    }
+                    match calendar::fetch_one(&client, cfg, chrono::Utc::now()).await {
                         Ok(inst) => {
-                            last[i] = inst;
-                            errors.push(None);
+                            events.insert(key, inst);
+                            errors.remove(cfg.url.trim());
                         }
                         Err(e) => {
                             eprintln!("[udash] calendar/fetch-fail name={:?} err={e}", cfg.name);
-                            errors.push(Some(e));
+                            errors.insert(key.clone(), e);
+                            // keeps the last good events where there are any
+                            events.entry(key).or_default();
                         }
                     }
+                    fetched_any = true;
                 }
-                let fetched: Vec<calendar::Fetched> = cal_cfgs
-                    .iter()
-                    .zip(&last)
-                    .zip(errors)
-                    .map(|((cfg, inst), error)| calendar::Fetched { cfg, instances: inst, error })
-                    .collect();
-                let next = calendar::build(&fetched, now, &chrono::Local);
-                shared.lock().unwrap().calendar = next.clone();
-                let _ = app.emit("calendar", next);
-                tokio::time::sleep(calendar::REFRESH).await;
+                if full {
+                    next_full = tokio::time::Instant::now() + calendar::REFRESH;
+                }
+
+                if fetched_any || reloaded {
+                    let empty: Vec<ics::Instance> = Vec::new();
+                    let fetched: Vec<calendar::Fetched> = cfgs
+                        .iter()
+                        .map(|cfg| calendar::Fetched {
+                            cfg,
+                            instances: events.get(cfg.url.trim()).unwrap_or(&empty),
+                            error: errors.get(cfg.url.trim()).cloned(),
+                        })
+                        .collect();
+                    let next = calendar::build(&fetched, chrono::Utc::now(), &chrono::Local).with_wash(wash.clone());
+                    shared.lock().unwrap().calendar = next.clone();
+                    let _ = app.emit("calendar", next);
+                }
+                tokio::time::sleep(calendar::CONFIG_TICK).await;
             }
         });
     }
@@ -189,17 +343,15 @@ pub fn run() {
     calendar::ensure_config();
     let weather_cfg = weather::load_config();
     let cal_file = calendar::load_config();
-    let cal_cfgs = cal_file.calendars;
     let ident = Identity {
         user: std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_default(),
         host: gethostname::gethostname().to_string_lossy().into_owned(),
         version: env!("CARGO_PKG_VERSION"),
-        wash_priority: cal_file.wash_priority,
     };
 
     let shared: Shared = Arc::new(Mutex::new(Snapshot {
         weather: weather::WeatherState::seeded(&weather_cfg),
-        calendar: calendar::CalendarState::starting(&cal_cfgs),
+        calendar: calendar::CalendarState::starting(&cal_file.calendars).with_wash(cal_file.wash_priority.clone()),
         services: services::ServicesState::starting(),
     }));
 
@@ -215,7 +367,7 @@ pub fn run() {
         .manage(ident)
         .manage(shared.clone())
         .setup(move |app| {
-            start_timers(app.handle(), shared, weather_cfg, cal_cfgs);
+            start_timers(app.handle(), shared, weather_cfg, cal_file);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![theme, snapshot, identity, quit])

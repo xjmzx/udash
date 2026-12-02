@@ -14,7 +14,7 @@ const PISTACHIO: [number, number, number] = [125, 188, 88];
 const MANGO: [number, number, number] = [255, 173, 70];
 
 export function mockIdentity(): Identity {
-  return { user: "you", host: "this-box", version: "0.1.0", wash_priority: ["Leave", "Gym", "Run"] };
+  return { user: "you", host: "this-box", version: "0.1.0" };
 }
 
 export function mockSnapshot(now = new Date()): Snapshot {
@@ -72,6 +72,7 @@ export function mockSnapshot(now = new Date()): Snapshot {
     },
     calendar: {
       status: "ok",
+      wash_priority: ["Leave", "Gym", "Run"],
       calendars: [
         { name: "Run", color: PISTACHIO, next: null, error: null },
         { name: "Work", color: MANGO, next: null, error: null },

@@ -83,12 +83,25 @@ first launch is fizx. `"fizx"` or `"upleb"` pins one.
 ## Command line
 
 ```
-udash --list-cities   # the 162 bundled cities for weather.json
-udash --check         # fetch everything once, print it as JSON, no window
+udash --add-calendar    # add a calendar: asks for name, address and colour
+udash --list-calendars  # what is configured, with each address masked
+udash --list-cities     # the 162 bundled cities for weather.json
+udash --check           # fetch everything once, print it as JSON, no window
 ```
 
-`--check` reads the same config as the app (a debug build reads `udash-dev`).
-Its output includes your calendar events, so treat it as private.
+`--add-calendar` asks for the secret iCal address at a prompt rather than
+taking it as an argument, so it stays out of shell history and the process
+list, then fetches the feed once to check it answers and parses before
+writing. The write is atomic and stays 0600. A running udash picks the new
+calendar up within a couple of seconds — no restart.
+
+These all read the same config as the app (a debug build reads `udash-dev`).
+`--check`'s output includes your calendar events, so treat it as private.
+
+**On Windows these print nothing.** The release build sets
+`windows_subsystem = "windows"`, so it detaches from the console; use a debug
+build there, or edit `calendars.json` by hand, until the settings panel
+lands. The same has always been true of `--list-cities` and `--check`.
 
 ### Weather (`weather.json`)
 
@@ -115,6 +128,12 @@ Google Calendar's private iCal address (Settings and sharing → Integrate
 calendar → Secret address in iCal format). Treat it as a password. `color` is
 a Google colour name or `#rrggbb`. Refreshed every 10 minutes; a calendar
 whose fetch fails keeps its last events.
+
+`udash --add-calendar` writes this file for you, keeping every other key in
+it as it was. Edited by hand or by that command, the change is picked up
+within a couple of seconds by a running udash: the file's timestamp is
+checked on a short tick, and only a calendar with no events yet is fetched,
+so an edit costs one request rather than one per calendar.
 
 ### Daemons
 

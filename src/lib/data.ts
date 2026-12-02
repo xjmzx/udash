@@ -40,6 +40,10 @@ export interface CalendarState {
   /** "YYYY-MM-DD" -> events: all-day first, then by time */
   by_date: Record<string, DayEvent[]>;
   updated: string | null;
+  /** Calendar names whose colour tints a day, highest first. It arrives with
+   *  the calendar state, not the identity card, so editing calendars.json
+   *  reaches the window without a relaunch. */
+  wash_priority: string[];
 }
 
 export type Tone = "ok" | "accent" | "auburn" | "muted";

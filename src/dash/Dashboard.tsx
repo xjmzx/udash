@@ -647,7 +647,7 @@ export default function Dashboard({ snap, pal, ident }: { snap: Snapshot | null;
   useEffect(() => {
     document.fonts.ready.then(() => setFontsReady((n) => n + 1));
   }, []);
-  const washPriority = useMemo(() => ident?.wash_priority ?? [], [ident]);
+  const washPriority = useMemo(() => snap?.calendar.wash_priority ?? [], [snap]);
   const clockView = view === "clock";
 
   return (
