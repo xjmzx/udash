@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-03
 
 - **Calendars can be added without editing JSON**: `udash --add-calendar`
   asks for the name, the secret iCal address and a colour, fetches the feed
