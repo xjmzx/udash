@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-03
 
 - The calendar shows a **full seven-day week**, Monday to Sunday, in both
   views: four weeks of seven in the calendar view, this week across the top
