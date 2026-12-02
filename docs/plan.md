@@ -200,7 +200,33 @@ Noted 2026-10-24. Not started.
   (BTCD / ELEC / NGNX / TOR on Linux, brew and port probes on macOS) into a
   `services.json` whose default matches today's cards, then give it a UI.
   Three rows per card is the layout's limit.
-- A first run that makes sense without pong's config to import.
+- **A first run that makes sense without pong's config to import** — for
+  anyone who is not us, the ding and pong import does nothing, so the first
+  launch is an empty dashboard with no hint of what to do. A small onboarding
+  screen, shown when `calendars.json` is missing or has no calendars, doing
+  two things — telling the user where their config lives, and telling them
+  calendars are added from the command line (sketched 2026-12-03):
+  - **Where the config lives.** Show the real path with a copy button and a
+    reveal-in-file-manager button. Print what `config::config_dir()` returns,
+    never a hardcoded row from the table — a debug build is `udash-dev`, and
+    a UI that states a path the build does not use is the same class of bug
+    as the suite's hardcoded "libsecret" keyring label.
+  - **Letting the user choose a different folder is a bigger change than
+    showing the current one**, and the screen is useful without it.
+    `config_dir()` is the single choke point, so the plumbing is one
+    function — but an app-chosen folder cannot be remembered in an
+    environment variable the app sets for itself. It needs either a pointer
+    file in the default location (mildly circular, one line to read, and it
+    works) or a `--config-dir` flag that the CLI and the window both honour.
+    Decide which before building; showing the path commits to neither.
+  - **Say that calendars are added from the command line**, and give one
+    copyable line defining a shell alias. This is really a macOS need:
+    `install.sh` only places the bundle, so the binary is at
+    `/Applications/udash.app/Contents/MacOS/udash` and nothing is on `PATH`,
+    whereas on Linux `make install` already puts `udash` in `~/.local/bin`.
+    Offer the line for the shell in use and name the file it belongs in
+    (zsh and `~/.zshrc` on macOS); copy it for the user to paste — udash
+    should not write to their dotfiles.
 
 ## Later: udash-lock
 
