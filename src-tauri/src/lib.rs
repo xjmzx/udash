@@ -56,6 +56,47 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
+/// `udash --help`. Prints the real config and cache folders rather than a
+/// table of per-OS defaults: a debug build reads `udash-dev`, and help that
+/// names a folder the build does not use is worse than none.
+pub fn help() {
+    println!("udash {} — clock, weather and calendar dashboard", env!("CARGO_PKG_VERSION"));
+    println!();
+    println!("Usage: udash [option]");
+    println!("With no option, udash opens its window.");
+    println!();
+    println!("  --add-calendar       add a calendar: asks for a name, the secret iCal");
+    println!("                       address and a colour, and checks the feed first");
+    println!("  --delete-calendar    remove a calendar: asks which, and confirms");
+    println!("  --list-calendars     what is configured, with each address masked");
+    println!("  --list-cities        the bundled cities for weather.json");
+    println!("  --check              fetch everything once, print it as JSON, no window");
+    println!("  -V, --version        print the version");
+    println!("  -h, --help           print this");
+    println!();
+    println!("Config: {}", config::config_dir().display());
+    println!("Cache:  {}", config::cache_dir().display());
+    println!("A running udash picks a config change up within a couple of seconds, so");
+    println!("none of these needs a restart. Deleting a calendar leaves the calendar");
+    println!("itself alone — only udash's copy of its address goes.");
+}
+
+/// `udash --version`.
+pub fn version() {
+    println!("udash {}", env!("CARGO_PKG_VERSION"));
+    #[cfg(debug_assertions)]
+    println!("debug build — reads the udash-dev config and cache folders");
+}
+
+/// An unknown `--option`. Without this a typo — `--add-calender` — opens the
+/// dashboard as if nothing had been asked for, which reads as the command
+/// having silently failed.
+pub fn unknown_option(arg: &str) -> i32 {
+    eprintln!("udash: unknown option {arg}");
+    eprintln!("try `udash --help`");
+    2
+}
+
 /// `udash --list-cities`, handled before any window opens.
 pub fn list_cities() {
     cities::print_list(&weather::config_path());
@@ -152,6 +193,67 @@ pub fn add_calendar() -> i32 {
         Ok(()) => {
             println!();
             println!("Added {name:?}. A running udash picks it up within a couple of seconds.");
+            list_calendars();
+            0
+        }
+        Err(e) => {
+            eprintln!();
+            eprintln!("{e}");
+            1
+        }
+    }
+}
+
+/// `udash --delete-calendar`: list what is configured, ask which to remove
+/// by name or number, confirm, then take it out of calendars.json. Returns
+/// the process's exit code.
+pub fn delete_calendar() -> i32 {
+    config::init();
+    calendar::ensure_config();
+    let file = calendar::load_config();
+    if file.calendars.is_empty() {
+        eprintln!("no calendars configured — nothing to remove");
+        return 2;
+    }
+    println!("Removing a calendar from {}", calendar::config_path().display());
+    println!("The calendar itself is untouched: this takes udash's copy of the address");
+    println!("out of its config, and the events leave the dashboard within seconds.");
+    println!();
+    for (i, c) in file.calendars.iter().enumerate() {
+        println!("  {}. {:<14} {}", i + 1, c.name, calendar::mask_url(&c.url));
+    }
+    println!();
+
+    let answer = prompt("Name or number to remove (blank to cancel): ");
+    if answer.is_empty() {
+        eprintln!("nothing removed");
+        return 2;
+    }
+    let name = match answer.parse::<usize>() {
+        Ok(n) if n >= 1 && n <= file.calendars.len() => file.calendars[n - 1].name.clone(),
+        Ok(_) => {
+            eprintln!("there is no {answer} on the list");
+            return 2;
+        }
+        Err(_) => answer.clone(),
+    };
+    let Some(cfg) = file.calendars.iter().find(|c| c.name.trim() == name.trim()) else {
+        eprintln!("no calendar called {name:?}");
+        return 2;
+    };
+    let tinted = file.wash_priority.iter().any(|w| w.trim() == name.trim());
+    if tinted {
+        println!("{name:?} also tints its days in the week strip; that goes too.");
+    }
+    if !yes(&prompt(&format!("Remove {name:?} ({})? [y/N]: ", calendar::mask_url(&cfg.url)))) {
+        eprintln!("nothing removed");
+        return 2;
+    }
+
+    match calendar::remove_from_file(&name) {
+        Ok(()) => {
+            println!();
+            println!("Removed {name:?}. A running udash drops its events within a couple of seconds.");
             list_calendars();
             0
         }

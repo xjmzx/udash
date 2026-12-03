@@ -52,13 +52,13 @@ export function mockSnapshot(now = new Date()): Snapshot {
   return {
     weather: {
       cities: [
-        { label: "HANOI", temp: "30°C" },
-        { label: "EDINB", temp: "4°C" },
-        { label: "BEIJING", temp: "16°C" },
+        { label: "EDINB", code: "EDI", temp: "4", hilo: "6/1" },
+        { label: "HANOI", code: "HAN", temp: "30", hilo: "32/25" },
+        { label: "BEIJING", code: "PEK", temp: "16", hilo: "18/7" },
       ],
       aqi: [
-        { label: "HANOI", text: "88", band: 1 },
         { label: "EDINB", text: "29", band: 0 },
+        { label: "HANOI", text: "88", band: 1 },
         { label: "BEIJING", text: "243", band: 3 },
       ],
       sun: ["05:55", "17:26"],

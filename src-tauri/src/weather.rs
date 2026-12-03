@@ -1,7 +1,9 @@
 //! Weather and air quality from Open-Meteo, ported from pong.
 //!
 //! - Up to three cities from `weather.json`; the first is the primary and
-//!   also drives sunrise/sunset and the 3-day forecast.
+//!   also drives sunrise/sunset. Each city gets its own current temperature,
+//!   air quality and today's high/low; the primary's three-day forecast is
+//!   still computed but nothing draws it.
 //! - One forecast request and one air-quality request per cycle cover every
 //!   city (Open-Meteo takes comma-joined coordinate lists).
 //! - Place names are geocoded once and cached in `geocode.json`; bundled
@@ -22,7 +24,9 @@ use crate::{cities, config};
 pub const REFRESH: Duration = Duration::from_secs(30 * 60);
 const TIMEOUT: Duration = Duration::from_secs(6);
 const MAX_LOCATIONS: usize = 3;
-const DEFAULT_LOCATIONS: [&str; 3] = ["Hanoi", "Edinburgh", "Beijing"];
+/// The order is the order the card draws, top to bottom. The first is
+/// also the primary, which drives the sunrise/sunset readout.
+const DEFAULT_LOCATIONS: [&str; 3] = ["Edinburgh", "Hanoi", "Beijing"];
 /// US AQI band edges (EPA): good / moderate / unhealthy for sensitive
 /// groups / unhealthy and worse.
 const AQI_BANDS: [i64; 3] = [50, 100, 150];
@@ -34,12 +38,13 @@ const GEOCODE_URL: &str = "https://geocoding-api.open-meteo.com/v1/search";
 const CONFIG_COMMENT: &str = "Cities for the dashboard weather tile, up to three. \
 An entry is either a plain string — a place name (\"Edinburgh\") or explicit \
 coordinates (\"55.95,-3.19\") — or an object with any of name / \
-latitude+longitude / label, where label is the text drawn in the tile. Run \
-`udash --list-cities` for the bundled names: those resolve offline to pinned \
-coordinates and a label sized to fit the tile. Any other name is geocoded once \
+latitude+longitude / label, where label is what the card draws in place of \
+the city's airport code. Run `udash --list-cities` for the bundled names: \
+those resolve offline to pinned coordinates and bring their own code — HAN, \
+EDI, PEK. Any other name is geocoded once \
 via Open-Meteo and cached; give coordinates instead to pin a name the geocoder \
 gets wrong. The FIRST entry is the primary: it also drives the sunrise/sunset \
-readout and the 3-day forecast. \"model\" is optional: empty lets Open-Meteo \
+readout. \"model\" is optional: empty lets Open-Meteo \
 pick a regional model per location, or pin one (e.g. \"ukmo_seamless\") — see \
 https://open-meteo.com/en/docs";
 
@@ -50,8 +55,11 @@ https://open-meteo.com/en/docs";
 pub struct Location {
     /// What gets resolved: a place name or "lat,lon".
     pub spec: String,
-    /// What the tile draws.
+    /// The city's full short name, for `--list-cities` and the logs.
     pub label: String,
+    /// What the climate card draws: the airport code of a bundled city, an
+    /// explicit `label` from the config, or the first letters of the label.
+    pub code: String,
 }
 
 #[derive(Debug, Clone)]
@@ -101,7 +109,11 @@ fn parse_config(text: Option<&str>) -> WeatherConfig {
     if locations.is_empty() {
         locations = DEFAULT_LOCATIONS
             .iter()
-            .map(|c| Location { spec: c.to_string(), label: c.to_uppercase() })
+            .map(|c| Location {
+                spec: c.to_string(),
+                label: c.to_uppercase(),
+                code: cities::find(c).map_or_else(|| short_code(c), |b| b.code.to_string()),
+            })
             .collect();
     }
     locations.truncate(MAX_LOCATIONS);
@@ -169,10 +181,12 @@ fn parse_entry(entry: &Value) -> Option<Location> {
 
     let mut spec = String::new();
     let mut derived = String::new();
+    let mut bundled: Option<&cities::City> = None;
     if let (Some(lat), Some(lon)) = (lat, lon) {
         spec = format!("{},{}", py_float(lat), py_float(lon));
         // Explicit coordinates win; the name, if any, only titles them.
-        derived = match cities::find(&name).filter(|_| !name.is_empty()) {
+        bundled = cities::find(&name).filter(|_| !name.is_empty());
+        derived = match bundled {
             Some(c) => c.label.to_string(),
             None => name.to_uppercase(),
         };
@@ -181,6 +195,7 @@ fn parse_entry(entry: &Value) -> Option<Location> {
             spec = name.clone();
             derived = compact_coord_label(la, lo);
         } else if let Some(c) = cities::find(&name) {
+            bundled = Some(c);
             spec = format!("{},{}", py_float(c.lat), py_float(c.lon));
             derived = c.label.to_string();
         } else {
@@ -197,13 +212,33 @@ fn parse_entry(entry: &Value) -> Option<Location> {
             None => spec.to_uppercase(),
         };
     }
-    let label = obj
+    let given = obj
         .get("label")
         .and_then(Value::as_str)
         .map(|s| s.trim().to_uppercase())
-        .filter(|s| !s.is_empty())
-        .unwrap_or(derived);
-    Some(Location { spec, label })
+        .filter(|s| !s.is_empty());
+    // An explicit label is the user's own choice of what to draw, so it is
+    // the code as well; otherwise a bundled city brings its airport code.
+    let code = given
+        .clone()
+        .or_else(|| bundled.map(|c| c.code.to_string()))
+        .unwrap_or_else(|| short_code(&derived));
+    let label = given.unwrap_or(derived);
+    Some(Location { spec, label, code })
+}
+
+/// A code for somewhere not in the bundled table: the first three letters
+/// of its label, which is at least stable and the right width. A coordinate
+/// entry has no three letters to take, so it keeps its first three
+/// characters — "39." for 39.9N,116.4E, which is as good as it gets. Set
+/// `label` in weather.json to choose something better.
+fn short_code(label: &str) -> String {
+    let letters: String = label.chars().filter(char::is_ascii_alphabetic).take(3).collect();
+    if letters.chars().count() == 3 {
+        letters
+    } else {
+        label.chars().take(3).collect()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -212,8 +247,16 @@ fn parse_entry(entry: &Value) -> Option<Location> {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct CityTemp {
     pub label: String,
-    /// "29°C", or "" before the first reading.
+    /// The airport code the climate card draws, e.g. "HAN".
+    pub code: String,
+    /// "29", or "" before the first reading. The unit is the card's: it is
+    /// drawn small and grey beside the figure, as the AQI unit is, so the
+    /// reading travels as a bare number.
     pub temp: String,
+    /// Today's high and low, "32/25", or "" before the first reading. Same
+    /// request as the temperature — Open-Meteo returns the daily block for
+    /// every point in the list, so this costs nothing extra.
+    pub hilo: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -252,7 +295,12 @@ impl WeatherState {
             cities: cfg
                 .locations
                 .iter()
-                .map(|l| CityTemp { label: l.label.clone(), temp: String::new() })
+                .map(|l| CityTemp {
+                    label: l.label.clone(),
+                    code: l.code.clone(),
+                    temp: String::new(),
+                    hilo: String::new(),
+                })
                 .collect(),
             aqi: cfg
                 .locations
@@ -283,7 +331,17 @@ pub fn moon_glyph(now: DateTime<Utc>) -> &'static str {
 }
 
 fn fmt_temp(v: Option<&Value>) -> String {
-    v.and_then(Value::as_f64).map(|t| format!("{t:.0}°C")).unwrap_or_default()
+    v.and_then(Value::as_f64).map(|t| format!("{t:.0}")).unwrap_or_default()
+}
+
+/// Today's high and low from a point's daily block: "32/25", or "" if
+/// either is missing.
+fn today_hilo(daily: Option<&Value>) -> String {
+    let at0 = |k: &str| daily.and_then(|d| d.get(k)).and_then(|a| a.get(0)).and_then(Value::as_f64);
+    match (at0("temperature_2m_max"), at0("temperature_2m_min")) {
+        (Some(hi), Some(lo)) => format!("{hi:.0}/{lo:.0}"),
+        _ => String::new(),
+    }
 }
 
 fn fmt_aqi(v: Option<&Value>) -> Option<(String, u8)> {
@@ -337,6 +395,7 @@ fn as_list(v: Value) -> Option<Vec<Value>> {
 fn apply(
     prev: &WeatherState,
     labels: &[String],
+    codes: &[String],
     point_of: &[Option<usize>],
     forecast: Option<&[Value]>,
     air: Option<&[Value]>,
@@ -345,8 +404,8 @@ fn apply(
     let entry = |list: Option<&[Value]>, i: usize| -> Option<Value> {
         list?.get(point_of.get(i).copied().flatten()?).cloned()
     };
-    let prev_temp: HashMap<&str, &str> =
-        prev.cities.iter().map(|c| (c.label.as_str(), c.temp.as_str())).collect();
+    let prev_city: HashMap<&str, &CityTemp> =
+        prev.cities.iter().map(|c| (c.label.as_str(), c)).collect();
     let prev_aqi: HashMap<&str, &CityAqi> =
         prev.aqi.iter().map(|c| (c.label.as_str(), c)).collect();
 
@@ -354,15 +413,21 @@ fn apply(
         .iter()
         .enumerate()
         .map(|(i, label)| {
-            let fresh = entry(forecast, i)
+            let point = entry(forecast, i);
+            let fresh = point
+                .as_ref()
                 .map(|e| fmt_temp(e.pointer("/current/temperature_2m")))
                 .unwrap_or_default();
-            let temp = if fresh.is_empty() {
-                prev_temp.get(label.as_str()).copied().unwrap_or("").to_string()
-            } else {
-                fresh
-            };
-            CityTemp { label: label.clone(), temp }
+            let fresh_hilo = point.as_ref().map(|e| today_hilo(e.get("daily"))).unwrap_or_default();
+            let was = prev_city.get(label.as_str());
+            // each reading carries over on its own: a point can answer with
+            // a current temperature and no daily block, or the other way
+            let temp = if fresh.is_empty() { was.map_or("", |c| c.temp.as_str()).to_string() } else { fresh };
+            let hilo = if fresh_hilo.is_empty() { was.map_or("", |c| c.hilo.as_str()).to_string() } else { fresh_hilo };
+            // the code is config, not a reading: it never arrives late, so
+            // there is nothing to carry over from the previous state
+            let code = codes.get(i).cloned().unwrap_or_else(|| short_code(label));
+            CityTemp { label: label.clone(), code, temp, hilo }
         })
         .collect();
 
@@ -545,7 +610,8 @@ pub async fn fetch(client: &reqwest::Client, cfg: &WeatherConfig, prev: &Weather
     }
 
     let labels: Vec<String> = cfg.locations.iter().map(|l| l.label.clone()).collect();
-    apply(prev, &labels, &point_of, forecast.as_deref(), air.as_deref(), Utc::now())
+    let codes: Vec<String> = cfg.locations.iter().map(|l| l.code.clone()).collect();
+    apply(prev, &labels, &codes, &point_of, forecast.as_deref(), air.as_deref(), Utc::now())
 }
 
 // ---------------------------------------------------------------------------
@@ -567,18 +633,22 @@ mod tests {
     fn config_entries_match_pong() {
         let e = |v: Value| parse_entry(&v).unwrap();
         // bundled city: pinned coordinates + short label
-        assert_eq!(e(json!("Edinburgh")), Location { spec: "55.9533,-3.1883".into(), label: "EDINB".into() });
+        assert_eq!(e(json!("Edinburgh")), Location { spec: "55.9533,-3.1883".into(), label: "EDINB".into(), code: "EDI".into() });
         // unknown name: geocoded later, label is the upper-cased name
-        assert_eq!(e(json!("Ulverston")), Location { spec: "Ulverston".into(), label: "ULVERSTON".into() });
+        // not bundled: no airport code to be had, so the first three letters
+        assert_eq!(e(json!("Ulverston")), Location { spec: "Ulverston".into(), label: "ULVERSTON".into(), code: "ULV".into() });
         // coordinates as a string
         assert_eq!(e(json!("39.9,116.4")).label, "39.9N,116.4E");
         assert_eq!(e(json!("-33.87,151.21")).label, "33.9S,151.2E");
         // object with coordinates and a label
         let o = e(json!({"label": "beijing", "latitude": 39.9075, "longitude": 116.3972}));
-        assert_eq!(o, Location { spec: "39.9075,116.3972".into(), label: "BEIJING".into() });
+        // an explicit label is the user's own choice, so it is the code too
+        assert_eq!(o, Location { spec: "39.9075,116.3972".into(), label: "BEIJING".into(), code: "BEIJING".into() });
         // object with a bundled name and coordinates: coordinates win, preset label
         let o = e(json!({"name": "Hanoi", "latitude": 21.0, "longitude": 105.8}));
-        assert_eq!(o, Location { spec: "21.0,105.8".into(), label: "HANOI".into() });
+        assert_eq!(o, Location { spec: "21.0,105.8".into(), label: "HANOI".into(), code: "HAN".into() });
+        // a coordinate entry has no letters to take
+        assert_eq!(e(json!("39.9,116.4")).code, "39.");
         // unusable
         assert!(parse_entry(&json!(42)).is_none());
         assert!(parse_entry(&json!({})).is_none());
@@ -588,7 +658,7 @@ mod tests {
     fn config_falls_back_and_caps_at_three() {
         let c = parse_config(None);
         assert_eq!(c.locations.len(), 3);
-        assert_eq!(c.locations[0].label, "HANOI");
+        assert_eq!(c.locations.iter().map(|l| l.code.as_str()).collect::<Vec<_>>(), ["EDI", "HAN", "PEK"]);
         let c = parse_config(Some(r#"{"locations": ["Oslo","Rome","Lima","Quito"], "model": " ukmo_seamless "}"#));
         assert_eq!(c.locations.iter().map(|l| l.label.as_str()).collect::<Vec<_>>(), ["OSLO", "ROME", "LIMA"]);
         assert_eq!(c.model, "ukmo_seamless");
@@ -607,8 +677,8 @@ mod tests {
 
     #[test]
     fn formatting() {
-        assert_eq!(fmt_temp(Some(&json!(28.6))), "29°C");
-        assert_eq!(fmt_temp(Some(&json!(2.5))), "2°C", "ties to even, as Python");
+        assert_eq!(fmt_temp(Some(&json!(28.6))), "29");
+        assert_eq!(fmt_temp(Some(&json!(2.5))), "2", "ties to even, as Python");
         assert_eq!(fmt_temp(None), "");
         assert_eq!(fmt_aqi(Some(&json!(50.0))), Some(("50".into(), 0)));
         assert_eq!(fmt_aqi(Some(&json!(50.5))), Some(("50".into(), 0)));
@@ -631,8 +701,11 @@ mod tests {
         let f = as_list(serde_json::from_str(FORECAST).unwrap()).unwrap();
         let a = as_list(serde_json::from_str(AIR).unwrap()).unwrap();
         // Atlantis did not geocode
-        let s = apply(&prev, &labels(&["HANOI", "EDINB", "ATLANTIS"]), &[Some(0), Some(1), None], Some(&f), Some(&a), Utc::now());
-        assert_eq!(s.cities.iter().map(|c| c.temp.as_str()).collect::<Vec<_>>(), ["31°C", "9°C", ""]);
+        let s = apply(&prev, &labels(&["HANOI", "EDINB", "ATLANTIS"]), &labels(&["HAN", "EDI", "ATL"]), &[Some(0), Some(1), None], Some(&f), Some(&a), Utc::now());
+        assert_eq!(s.cities.iter().map(|c| c.temp.as_str()).collect::<Vec<_>>(), ["31", "9", ""]);
+        // each point carries its own daily block, so the high/low is the
+        // city's own and not the primary's repeated down the card
+        assert_eq!(s.cities.iter().map(|c| c.hilo.as_str()).collect::<Vec<_>>(), ["32/24", "12/6", ""]);
         assert_eq!(s.sun, Some(("05:58".into(), "17:21".into())));
         assert_eq!(
             s.forecast,
@@ -654,9 +727,10 @@ mod tests {
         let f = as_list(serde_json::from_str(FORECAST).unwrap()).unwrap();
         let a = as_list(serde_json::from_str(AIR).unwrap()).unwrap();
         let l = labels(&["HANOI", "EDINB"]);
-        let good = apply(&WeatherState::seeded(&cfg), &l, &[Some(0), Some(1)], Some(&f), Some(&a), Utc::now());
+        let codes = labels(&["HAN", "EDI"]);
+        let good = apply(&WeatherState::seeded(&cfg), &l, &codes, &[Some(0), Some(1)], Some(&f), Some(&a), Utc::now());
         // network down: nothing came back
-        let after = apply(&good, &l, &[Some(0), Some(1)], None, None, Utc::now());
+        let after = apply(&good, &l, &codes, &[Some(0), Some(1)], None, None, Utc::now());
         assert_eq!(after.cities, good.cities);
         assert_eq!(after.aqi, good.aqi);
         assert_eq!(after.sun, good.sun);
@@ -669,7 +743,15 @@ mod tests {
         let f = as_list(serde_json::from_str(FORECAST_ONE).unwrap()).unwrap();
         assert_eq!(f.len(), 1);
         let cfg = parse_config(Some(r#"{"locations": ["Oslo"]}"#));
-        let s = apply(&WeatherState::seeded(&cfg), &labels(&["OSLO"]), &[Some(0)], Some(&f), None, Utc::now());
-        assert_eq!(s.cities[0].temp, "-3°C");
+        let s = apply(&WeatherState::seeded(&cfg), &labels(&["OSLO"]), &labels(&["OSL"]), &[Some(0)], Some(&f), None, Utc::now());
+        assert_eq!(s.cities[0].temp, "-3");
+        assert_eq!(s.cities[0].hilo, "-1/-6");
+
+        // a point that answers with a current temperature but no daily
+        // block keeps the high/low it had: the two readings carry over on
+        // their own, not as a pair
+        let no_daily = json!([{ "current": { "temperature_2m": 1.0 } }]);
+        let after = apply(&s, &labels(&["OSLO"]), &labels(&["OSL"]), &[Some(0)], as_list(no_daily).as_deref(), None, Utc::now());
+        assert_eq!((after.cities[0].temp.as_str(), after.cities[0].hilo.as_str()), ("1", "-1/-6"));
     }
 }

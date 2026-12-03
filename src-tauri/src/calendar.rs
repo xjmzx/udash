@@ -431,16 +431,48 @@ pub fn insert_calendar(
     Ok(())
 }
 
-/// Read, insert, write back. The write is atomic — a temporary file beside
-/// it, then a rename — so an interrupted write cannot leave a half-written
+/// Remove one calendar by name, and drop that name from `wash_priority` —
+/// leaving it there would tint days for a calendar that no longer exists.
+/// Pure, like `insert_calendar`; `remove_from_file` touches disk.
+pub fn remove_calendar(doc: &mut serde_json::Value, name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("which calendar? give its name".into());
+    }
+    let obj = doc.as_object_mut().ok_or("calendars.json does not hold a JSON object")?;
+    let list = obj
+        .get_mut("calendars")
+        .and_then(|v| v.as_array_mut())
+        .ok_or("calendars.json has no \"calendars\" list")?;
+    let before = list.len();
+    list.retain(|c| c.get("name").and_then(|v| v.as_str()).map(str::trim) != Some(name));
+    if list.len() == before {
+        return Err(format!("no calendar called {name:?}"));
+    }
+    if let Some(w) = obj.get_mut("wash_priority").and_then(|v| v.as_array_mut()) {
+        w.retain(|v| v.as_str().map(str::trim) != Some(name));
+    }
+    Ok(())
+}
+
+/// Read, edit, write back. The write is atomic — a temporary file beside it,
+/// then a rename — so an interrupted write cannot leave a half-written
 /// config where five calendars used to be.
-pub fn add_to_file(name: &str, url: &str, color_name: Option<&str>, wash: bool) -> Result<(), String> {
+fn edit_file(edit: impl FnOnce(&mut serde_json::Value) -> Result<(), String>) -> Result<(), String> {
     let path = config_path();
     let text = fs::read_to_string(&path).unwrap_or_else(|_| "{}".into());
     let mut doc: serde_json::Value = serde_json::from_str(&text)
         .map_err(|e| format!("{} is not valid JSON ({e}) — fix it by hand first", path.display()))?;
-    insert_calendar(&mut doc, name, url, color_name, wash)?;
+    edit(&mut doc)?;
     write_private(&path, &(serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())? + "\n"))
+}
+
+pub fn add_to_file(name: &str, url: &str, color_name: Option<&str>, wash: bool) -> Result<(), String> {
+    edit_file(|doc| insert_calendar(doc, name, url, color_name, wash))
+}
+
+pub fn remove_from_file(name: &str) -> Result<(), String> {
+    edit_file(|doc| remove_calendar(doc, name))
 }
 
 /// Write 0600 where the OS has modes. On Windows the file has no such bit
@@ -607,6 +639,39 @@ mod tests {
         let mut d = doc(r#"{"calendars":[],"wash_priority":["Work"]}"#);
         insert_calendar(&mut d, "Work", "https://x/a.ics", None, true).unwrap();
         assert_eq!(d["wash_priority"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn remove_takes_the_calendar_and_its_wash_name() {
+        let mut d = doc(r#"{"_comment":"keep me","calendars":[{"name":"Jog","url":"https://x/a.ics"},{"name":"Work","url":"https://x/b.ics"}],"wash_priority":["Work","Jog"]}"#);
+        remove_calendar(&mut d, " Work ").unwrap(); // trimmed, like insert
+        assert_eq!(d["_comment"], "keep me");
+        let names: Vec<&str> = d["calendars"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["Jog"]);
+        // a name left in wash_priority would tint days for a calendar that
+        // is no longer fetched
+        assert_eq!(d["wash_priority"].as_array().unwrap().len(), 1);
+        assert_eq!(d["wash_priority"][0], "Jog");
+    }
+
+    #[test]
+    fn remove_refuses_what_it_cannot_find() {
+        let mut d = doc(r#"{"calendars":[{"name":"Jog","url":"https://x/a.ics"}]}"#);
+        assert!(remove_calendar(&mut d, "jog").is_err(), "names are exact, not case-folded");
+        assert!(remove_calendar(&mut d, "Nope").is_err(), "unknown name");
+        assert!(remove_calendar(&mut d, "").is_err(), "no name");
+        assert_eq!(d["calendars"].as_array().unwrap().len(), 1, "nothing was taken");
+        let mut empty = doc("{}");
+        assert!(remove_calendar(&mut empty, "Jog").is_err(), "no list at all");
+    }
+
+    #[test]
+    fn add_then_remove_comes_back_to_where_it_started() {
+        let before = r#"{"_comment":"c","calendars":[{"name":"Jog","url":"https://x/a.ics"}],"wash_priority":["Jog"]}"#;
+        let mut d = doc(before);
+        insert_calendar(&mut d, "Work", "https://x/b.ics", Some("cobalt"), true).unwrap();
+        remove_calendar(&mut d, "Work").unwrap();
+        assert_eq!(d, doc(before));
     }
 
     #[test]

@@ -7,8 +7,17 @@ import type { CalendarState, Snapshot, Tone } from "../lib/data";
 import type { Identity } from "../lib/tauri";
 import {
   A,
+  BAND_ROWS,
+  CLIMATE_EDGES,
+  SUN_COL,
+  CLOCK_BAND_FADE,
+  CLOCK_BAND_FADE_ROWS,
+  CLOCK_SKIP_ROWS,
   DATE_COLS,
+  DATE_INSET,
   DATE_ROWS,
+  DOW_H,
+  DOW_Y,
   GROUP_COLS,
   GROUP_H,
   GROUP_W,
@@ -17,7 +26,6 @@ import {
   LAT_COLS,
   LAT_H,
   LAT_ROWS,
-  LAT_W,
   LAT_X,
   LAT_Y,
   LOGICAL_H,
@@ -34,7 +42,10 @@ import {
   VIEW_BTN_CX,
   VIEW_BTN_CY,
   VIEW_BTN_R,
+  bandRowCY,
+  bandRowRect,
   dayWashAlpha,
+  half,
   pastFgAlpha,
   type Rect,
 } from "./geometry";
@@ -85,9 +96,19 @@ function Stage({ bg, children }: { bg: Rgb; children: ReactNode }) {
 
 /** Each mini-tile is its own element with its own wash, so a tile-flash
  *  effect can come back later without reworking the layout. */
-const Lattice = memo(function Lattice({ pal }: { pal: Palette }) {
+const Lattice = memo(function Lattice({
+  pal,
+  skipRows,
+  fadeRows,
+}: {
+  pal: Palette;
+  skipRows?: readonly number[];
+  fadeRows?: readonly number[];
+}) {
   const tiles = [];
   for (let r = 0; r < LAT_ROWS; r++) {
+    if (skipRows?.includes(r)) continue;
+    const faded = fadeRows?.includes(r);
     for (let c = 0; c < LAT_COLS; c++) {
       tiles.push(
         <div
@@ -99,6 +120,7 @@ const Lattice = memo(function Lattice({ pal }: { pal: Palette }) {
             background: rgba(pal.mauve, A.tileFaint),
             border: `1px solid ${rgba(pal.net)}`,
             borderRadius: HL_RADIUS,
+            ...(faded ? { opacity: CLOCK_BAND_FADE } : null),
           }}
         />,
       );
@@ -128,19 +150,32 @@ const GroupOutlines = memo(function GroupOutlines({ pal }: { pal: Palette }) {
 // ---------------------------------------------------------------------------
 // Clock-view cards
 
+/** The bottom band's cards, drawn as three tile-high rows each rather than
+ *  as one tinted rectangle with the lattice showing through. A row of data
+ *  then sits on a row of colour its own height, which is what makes the
+ *  band legible; the lattice leaves these rows out (CLOCK_SKIP_ROWS), so
+ *  nothing is drawn twice. */
 function CardTints({ pal }: { pal: Palette }) {
   const tints: [keyof typeof RECTS, Rgb][] = [
-    ["weather", pal.auburn],
-    ["lookahead", pal.accent],
-    ["aqi", pal.muted],
-    ["chain", pal.mauve],
-    ["net", pal.mauveFade],
+    ["climate", pal.auburn],
+    ["services", pal.mauve],
   ];
   return (
     <>
-      {tints.map(([k, c]) => (
-        <div key={k} style={{ ...box(RECTS[k]), background: rgba(c, A.cardTint), borderRadius: HL_RADIUS }} />
-      ))}
+      {tints.map(([k, c]) =>
+        Array.from({ length: BAND_ROWS }, (_, i) => (
+          <div
+            key={`${k}-${i}`}
+            style={{
+              ...box(bandRowRect(RECTS[k], i)),
+              boxSizing: "border-box",
+              background: rgba(c, A.cardTint),
+              border: `1px solid ${rgba(pal.net)}`,
+              borderRadius: HL_RADIUS,
+            }}
+          />
+        )),
+      )}
     </>
   );
 }
@@ -163,7 +198,7 @@ function PaletteCard() {
 }
 
 function HostCard({ pal, ident }: { pal: Palette; ident: Identity | null }) {
-  const font = FONTS.ui(24);
+  const font = FONTS.clock(24);
   const lh = fontBox(font).height;
   return (
     <div
@@ -250,24 +285,29 @@ function fitted(font: string, text: string, maxW: number): string {
   return `${t.join("")}…`;
 }
 
+/** The bottom band's type. Each row owns a whole tile row now, so every
+ *  size went up and the small ones went up furthest: the gap between a
+ *  figure and its unit was set when a row was two thirds of this height. */
+const BAND = { value: 44, label: 32, unit: 24 };
+
 /** A bottom-band card: label left in white, value right in its colour, each
- *  pair centred on its row (pong's _row_card). `slots` keeps a card's rows
- *  in place when it has fewer rows than slots. */
-function RowCard({ rect, rows, slots, unit, pal }: { rect: Rect; rows: CardRow[]; slots?: number; unit?: string; pal: Palette }) {
-  const labelFont = FONTS.ui(28);
-  const valueFont = FONTS.clock(40);
-  const unitFont = FONTS.ui(18);
+ *  pair centred on its tile row (pong's _row_card). A card with fewer rows
+ *  than the band has leaves its last tile row empty, which is what the
+ *  network half wants. */
+function RowCard({ rect, rows, unit, pal }: { rect: Rect; rows: CardRow[]; unit?: string; pal: Palette }) {
+  // every face in the band is the page's bold one: label, value and unit
+  const labelFont = FONTS.clock(BAND.label);
+  const valueFont = FONTS.clock(BAND.value);
+  const unitFont = FONTS.clock(BAND.unit);
   const lb = fontBox(labelFont);
   const vb = fontBox(valueFont);
   const ub = fontBox(unitFont);
-  const n = slots ?? (rows.length || 1);
-  const rowH = rect.h / n;
   const unitW = unit ? textWidth(unitFont, unit) + LABEL_GAP : 0;
 
   return (
     <div style={box(rect)}>
       {rows.map((row, i) => {
-        const cy = Math.floor(rowH * i + rowH / 2);
+        const cy = Math.floor(bandRowCY(i));
         let value = row.value;
         // a wide value (the block height) drops its commas rather than
         // push its label out of the row
@@ -308,8 +348,123 @@ function RowCard({ rect, rows, slots, unit, pal }: { rect: Rect; rows: CardRow[]
   );
 }
 
+/** Everything the weather knows, in one card: a row per city, named once by
+ *  its airport code, then the current temperature, the air quality and
+ *  today's high and low.
+ *
+ *  It was two cards — these readings, then a three-day forecast for the
+ *  primary city alone. Three forecast rows beside three city rows read as
+ *  one per city, which they were not; today's high and low really is per
+ *  city, and Open-Meteo returns the daily block for every point in the same
+ *  request, so the honest card costs nothing.
+ *
+ *  The second column is the sky: the primary city's sunrise and sunset and
+ *  tonight's moon, one per row. Those are not the city's on that row, so
+ *  each time is named — RISE, SET — in the same small grey face the units
+ *  use, which is what keeps the column from reading as a fourth reading.
+ *
+ *  Each reading carries its unit in that face too, which is what tells
+ *  three right-aligned number columns apart. The AQI is Open-Meteo's us_aqi
+ *  — the US EPA index, a 0-500 number with no unit of its own, so "AQI" is
+ *  the whole of what can be said there. */
+function ClimateCard({ weather, pal, bands }: { weather: Snapshot["weather"]; pal: Palette; bands: Rgb[] }) {
+  const rect = RECTS.climate;
+  const codeFont = FONTS.clock(BAND.label);
+  const valueFont = FONTS.clock(BAND.value);
+  const unitFont = FONTS.clock(BAND.unit);
+  const sunFont = FONTS.clock(BAND.label);
+  const cb = fontBox(codeFont);
+  const vb = fontBox(valueFont);
+  const ub = fontBox(unitFont);
+  const sb = fontBox(sunFont);
+  const [rise, set] = weather.sun ?? ["--:--", "--:--"];
+  // the sky column: the primary city's two times and tonight's moon, one
+  // per row. Each time is named, so none of it reads as the city beside it
+  const sky: { value: string; unit: string }[] = [
+    { value: rise, unit: "RISE" },
+    { value: set, unit: "SET" },
+    { value: weather.moon || "", unit: "" },
+  ];
+
+  return (
+    <div style={box(rect)}>
+      {weather.cities.map((city, i) => {
+        const air = weather.aqi[i];
+        const cy = Math.floor(bandRowCY(i));
+        const aqiColor = !air || air.band === null ? pal.muted : bands[Math.min(air.band, bands.length - 1)];
+        const readings: { value: string; unit: string; color: Rgb }[] = [
+          { value: city.temp || "--", unit: "°C", color: pal.auburn },
+          { value: city.hilo || "--", unit: "°C", color: pal.auburn },
+          { value: air?.text || "--", unit: "AQI", color: aqiColor },
+        ];
+        const text: CSSProperties = { position: "absolute", whiteSpace: "pre" };
+        const valY = cy - Math.floor(vb.height / 2);
+        return (
+          <div key={i}>
+            <span style={{ ...text, left: TILE_INSET, top: cy - Math.floor(cb.height / 2), font: codeFont, lineHeight: `${cb.height}px`, color: rgba(pal.text) }}>
+              {fitted(codeFont, city.code || city.label, SUN_COL - TILE_INSET)}
+            </span>
+            {readings.map((r, ri) => {
+              const unitW = textWidth(unitFont, r.unit);
+              const unitX = CLIMATE_EDGES[ri] - unitW;
+              return (
+                <div key={ri}>
+                  <span style={{ ...text, left: unitX - LABEL_GAP - textWidth(valueFont, r.value), top: valY, font: valueFont, lineHeight: `${vb.height}px`, color: rgba(r.color) }}>
+                    {r.value}
+                  </span>
+                  <span style={{ ...text, left: unitX, top: valY + vb.ascent - ub.ascent, font: unitFont, lineHeight: `${ub.height}px`, color: rgba(pal.muted) }}>
+                    {r.unit}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+      {sky.map((s, i) => {
+        const cy = Math.floor(bandRowCY(i));
+        const top = cy - Math.floor(sb.height / 2);
+        const text: CSSProperties = { position: "absolute", whiteSpace: "pre" };
+        return (
+          <div key={`sky-${i}`}>
+            <span style={{ ...text, left: SUN_COL, top, font: sunFont, lineHeight: `${sb.height}px`, color: rgba(pal.mauveFade) }}>{s.value}</span>
+            {s.unit && (
+              <span
+                style={{
+                  ...text,
+                  left: SUN_COL + textWidth(sunFont, s.value) + LABEL_GAP,
+                  top: top + sb.ascent - ub.ascent,
+                  font: unitFont,
+                  lineHeight: `${ub.height}px`,
+                  color: rgba(pal.muted),
+                }}
+              >
+                {s.unit}
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function toneColor(t: Tone, pal: Palette): Rgb {
   return { ok: pal.ok, accent: pal.accent, auburn: pal.auburn, muted: pal.muted }[t];
+}
+
+/** Chain and network in one card, a column each: two sets of three rows
+ *  that were a card apiece, with the narrower of the two squeezed into two
+ *  columns. One outline, one tint, and both halves the same width. */
+function ServicesCard({ services, pal }: { services: Snapshot["services"]; pal: Palette }) {
+  const row = (r: { caption: string; value: string; tone: Tone }) => ({ label: r.caption, value: r.value, color: toneColor(r.tone, pal) });
+  // the network half's third row is free since openclaw went
+  return (
+    <>
+      <RowCard rect={half(RECTS.services, 0)} pal={pal} rows={services.chain.map(row)} />
+      <RowCard rect={half(RECTS.services, 1)} pal={pal} rows={services.net.map(row)} />
+    </>
+  );
 }
 
 function Cards({ snap, pal }: { snap: Snapshot; pal: Palette }) {
@@ -317,21 +472,8 @@ function Cards({ snap, pal }: { snap: Snapshot; pal: Palette }) {
   const bands = [pal.ok, pal.accent, pal.auburn, pal.alert];
   return (
     <>
-      <RowCard rect={RECTS.weather} pal={pal} rows={weather.cities.map((c) => ({ label: c.label, value: c.temp || "--", color: pal.auburn }))} />
-      <RowCard rect={RECTS.lookahead} pal={pal} rows={weather.forecast.map((f) => ({ label: f.day, value: f.hilo, color: pal.auburn }))} />
-      <RowCard
-        rect={RECTS.aqi}
-        pal={pal}
-        unit="AQI"
-        rows={weather.aqi.map((a) => ({
-          label: a.label,
-          value: a.text || "--",
-          color: a.band === null ? pal.muted : bands[Math.min(a.band, bands.length - 1)],
-        }))}
-      />
-      <RowCard rect={RECTS.chain} pal={pal} slots={3} rows={services.chain.map((r) => ({ label: r.caption, value: r.value, color: toneColor(r.tone, pal) }))} />
-      {/* three slots: the network card's third row is free since openclaw went */}
-      <RowCard rect={RECTS.net} pal={pal} slots={3} rows={services.net.map((r) => ({ label: r.caption, value: r.value, color: toneColor(r.tone, pal) }))} />
+      <ClimateCard weather={weather} pal={pal} bands={bands} />
+      <ServicesCard services={services} pal={pal} />
     </>
   );
 }
@@ -360,6 +502,9 @@ function WeekStrip({ cal, pal, view, washPriority, now }: { cal: CalendarState; 
 
   const numFont = FONTS.clock(30);
   const numBox = fontBox(numFont);
+  // the month reads as part of the date, so it is the numeral's own face,
+  // weight and size — only dimmer
+  const monGap = 10;
   const evFont = FONTS.event(24);
   const lineH = fontBox(evFont).height;
   const textWMax = GROUP_W - CHIP.padRight - CHIP.padLeft - 2 * CHIP.padX;
@@ -398,11 +543,35 @@ function WeekStrip({ cal, pal, view, washPriority, now }: { cal: CalendarState; 
         />,
       );
 
-      // date numeral: top of its tile, white for today
+      // The date: the numeral the same distance from the cell's top and
+      // right edges, and the month beside it on the same line — "NOV 30" —
+      // printed only where the month turns, on the first cell of the grid
+      // and on any 1st. Beside rather than above, so the numerals keep one
+      // line across the whole grid and the event chips keep their room.
       const fg = pastFgAlpha(delta);
       const num = pad2(d.getDate());
-      const numX = tx + Math.floor((MINI - textWidth(numFont, num)) / 2);
-      const numY = ty + 4;
+      const numY = ty + DATE_INSET;
+      const numX = Math.round(tx + MINI - DATE_INSET - textWidth(numFont, num));
+      if (d.getDate() === 1 || (ri === 0 && ci === 0)) {
+        const label = MON[d.getMonth()];
+        fronts.push(
+          <span
+            key={`mo-${key}`}
+            style={{
+              position: "absolute",
+              left: Math.round(numX - monGap - textWidth(numFont, label)),
+              top: numY,
+              font: numFont,
+              lineHeight: `${numBox.height}px`,
+              color: rgba(pal.mauveFade),
+              opacity: fg / 255,
+              whiteSpace: "pre",
+            }}
+          >
+            {label}
+          </span>,
+        );
+      }
       fronts.push(
         <span
           key={`n-${key}`}
@@ -493,27 +662,40 @@ function WeekStrip({ cal, pal, view, washPriority, now }: { cal: CalendarState; 
 const DOW = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
-/** "SAT 24 OCT": the date numeral white, the rest in faded mauve. */
-function Header({ pal, now }: { pal: Palette; now: Date }) {
-  const font = FONTS.ui(24);
-  const { height } = fontBox(font);
-  const fade = rgba(pal.mauveFade);
+/** The seven day columns, named, in a box each above the strip: Monday
+ *  first, like the cells under them, with today's box filled. It replaced a
+ *  single centred "SAT 24 OCT", which named today without saying which
+ *  column today was — and the middle box is Thursday's, not today's. The
+ *  date itself is in the cells; the month goes there too, where it turns. */
+function WeekHeader({ pal, now }: { pal: Palette; now: Date }) {
+  // the same face, weight and size as the date numeral and the month beside
+  // it, so the whole calendar reads in one type
+  const font = FONTS.clock(30);
+  const todayCol = (now.getDay() + 6) % 7; // Monday = 0
   return (
-    <div
-      style={{
-        position: "absolute",
-        left: LAT_X + LAT_W / 2,
-        top: VIEW_BTN_CY - height / 2,
-        transform: "translateX(-50%)",
-        font,
-        lineHeight: `${height}px`,
-        whiteSpace: "pre",
-      }}
-    >
-      <span style={{ color: fade }}>{DOW[now.getDay()]} </span>
-      <span style={{ color: rgba(pal.text) }}>{pad2(now.getDate())}</span>
-      <span style={{ color: fade }}> {MON[now.getMonth()]}</span>
-    </div>
+    <>
+      {DATE_COLS.map((cc, i) => {
+        const today = i === todayCol;
+        return (
+          <div
+            key={`dow-${i}`}
+            style={{
+              ...box({ x: LAT_X + (cc - (GROUP_COLS - 1)) * PITCH, y: DOW_Y, w: GROUP_W, h: DOW_H }),
+              background: rgba(today ? pal.accent : pal.mauve, today ? A.chip : A.tileBg),
+              borderRadius: HL_RADIUS,
+              font,
+              lineHeight: `${DOW_H}px`,
+              color: today ? rgba([0, 0, 0], A.chip) : rgba(pal.mauveFade),
+              textAlign: "center",
+              boxSizing: "border-box",
+              whiteSpace: "pre",
+            }}
+          >
+            {DOW[(i + 1) % 7]}
+          </div>
+        );
+      })}
+    </>
   );
 }
 
@@ -652,7 +834,11 @@ export default function Dashboard({ snap, pal, ident }: { snap: Snapshot | null;
 
   return (
     <Stage bg={pal.bg}>
-      <Lattice pal={pal} />
+      <Lattice
+        pal={pal}
+        skipRows={clockView ? CLOCK_SKIP_ROWS : undefined}
+        fadeRows={clockView ? CLOCK_BAND_FADE_ROWS : undefined}
+      />
       {clockView && <GroupOutlines pal={pal} />}
       {clockView && <CardTints pal={pal} />}
       {clockView && <PaletteCard />}
@@ -660,7 +846,7 @@ export default function Dashboard({ snap, pal, ident }: { snap: Snapshot | null;
       {clockView && <Clock pal={pal} now={now} />}
       {clockView && snap && <Cards snap={snap} pal={pal} />}
       {snap && <WeekStrip cal={snap.calendar} pal={pal} view={view} washPriority={washPriority} now={now} />}
-      <Header pal={pal} now={now} />
+      <WeekHeader pal={pal} now={now} />
       <ViewToggle pal={pal} view={view} onToggle={() => setView((v) => (v === "clock" ? "calendar" : "clock"))} />
       <Paddles pal={pal} now={now} />
     </Stage>

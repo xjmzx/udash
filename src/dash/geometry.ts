@@ -26,7 +26,6 @@ export const GAP = 2 * HL_INSET; // DASH_MINI_GAP = 20
 export const PITCH = MINI + GAP; // 120
 
 const activeL = PADDLE_CLEAR;
-const activeT = DASH_INSET_Y;
 const activeW = LOGICAL_W - 2 * PADDLE_CLEAR;
 const activeH = LOGICAL_H - 2 * DASH_INSET_Y;
 
@@ -35,7 +34,18 @@ export const LAT_ROWS = Math.floor((activeH + GAP) / PITCH); // 8
 export const LAT_W = LAT_COLS * MINI + (LAT_COLS - 1) * GAP; // 1660
 export const LAT_H = LAT_ROWS * MINI + (LAT_ROWS - 1) * GAP; // 940
 export const LAT_X = activeL + Math.floor((activeW - LAT_W) / 2); // 130
-export const LAT_Y = activeT + Math.floor((activeH - LAT_H) / 2); // 70
+
+/** The weekday header's band, above the lattice: one gap, the boxes, one
+ *  gap — GAP throughout, the same gap the tiles keep from each other, so the
+ *  row reads as part of the grid. The three come to exactly MINI, one tile
+ *  height, which is what the lattice is pushed down by.
+ *
+ *  pong centred the lattice in the active area (70px clear top and bottom).
+ *  The header needs that room, so the lattice sits 100 from the top and 40
+ *  from the bottom now. */
+export const DOW_H = 60; // twice the 30 it started at
+export const DOW_Y = GAP; // 20
+export const LAT_Y = GAP + DOW_H + GAP; // 100, one MINI
 
 export interface Rect {
   x: number;
@@ -56,33 +66,97 @@ export function latRect(c: number, r: number, cspan = 1, rspan = 1): Rect {
 
 // Dashboard arrangement (pong's dashboard-mode rects)
 //
-// Everything sits on the tile grid. Five cards over fourteen columns do not
-// divide evenly — 5 and 7 are coprime and the day cells own the grid now —
-// so the network card takes two columns to the others' three. Its rows are
-// the shortest of the five (a 3-4 letter caption against UP / OFF / —), so
-// it is the one card that loses nothing by being narrower; every other card
-// measures over 220px and would ellipsise its own labels there.
+// Everything sits on the tile grid. The bottom band is two cards of seven
+// columns: everything the weather knows on the left, every service on the
+// right. It was four cards of 6/3/3/2, which made the weather half two
+// cards (the readings, then a three-day forecast for the primary city
+// alone) and the services half two more — four outlines and four tints for
+// two subjects, and the odd 2-column card had to be the narrowest because
+// five cards do not divide fourteen.
 const CLOCK_COLS = 8; // 3 + 8 + 3 = 14, so the clock band centres exactly
 const CLOCK_ROWS = 2;
 const clockC = Math.floor((LAT_COLS - CLOCK_COLS) / 2); // 3
 const clockR = Math.floor((LAT_ROWS - CLOCK_ROWS) / 2); // 3
-const BAND = LAT_ROWS - 2; // bottom band, rows 6-7
-const GRP = 3; // columns per card
-const NET_C = 4 * GRP; // 12
+const clockBandRows = Array.from({ length: CLOCK_ROWS }, (_, i) => clockR + i);
+
+/** The row above that hole, at half opacity, so the lattice steps down into
+ *  the gap rather than ending on a hard edge. There is no matching row
+ *  below: the bottom band starts in the row under the clock now. */
+export const CLOCK_BAND_FADE_ROWS: readonly number[] = [clockR - 1];
+/** How far down: both the wash and the hairline, so the whole tile fades. */
+export const CLOCK_BAND_FADE = 0.5;
+
+/** The bottom band is the three bottom tile rows, so each card row owns a
+ *  whole tile row rather than a third of two. */
+export const BAND_ROWS = 3;
+const BAND = LAT_ROWS - BAND_ROWS; // rows 5-7
+const GRP = 3; // columns per clock-band card
+const HALF = LAT_COLS / 2; // 7
+
+/** Rows the clock view draws no mini-tiles in. The clock band, because the
+ *  time, the palette card and the host card fill it and the tiles behind
+ *  show through as dead texture — the palette card's six solid swatches are
+ *  the only tiles left there. And the bottom band, because each card draws
+ *  its own tile-high rows instead, one per row of data. The calendar view
+ *  keeps every row: there the tiles are day cells. */
+export const CLOCK_SKIP_ROWS: readonly number[] = [
+  ...clockBandRows,
+  ...Array.from({ length: BAND_ROWS }, (_, i) => BAND + i),
+];
 
 export const RECTS = {
   clock: latRect(clockC, clockR, CLOCK_COLS, CLOCK_ROWS),
   identity: latRect(0, clockR, GRP, 2), // palette card
   hostcard: latRect(LAT_COLS - GRP, clockR, GRP, 2),
-  weather: latRect(0, BAND, GRP, 2),
-  aqi: latRect(GRP, BAND, GRP, 2),
-  lookahead: latRect(2 * GRP, BAND, GRP, 2),
-  chain: latRect(3 * GRP, BAND, GRP, 2),
-  net: latRect(NET_C, BAND, LAT_COLS - NET_C, 2), // the narrow one
+  climate: latRect(0, BAND, HALF, BAND_ROWS),
+  services: latRect(HALF, BAND, HALF, BAND_ROWS),
 };
 
-/** Group outlines drawn on the static layer (the forecast card has none). */
-export const OUTLINED: (keyof typeof RECTS)[] = ["weather", "identity", "hostcard", "chain", "net", "aqi"];
+/** The centre of a card's nth row, which is the centre of the nth tile row
+ *  inside it: the figures sit on the grid rather than on an even division
+ *  of the card's height. */
+export function bandRowCY(i: number): number {
+  return i * PITCH + MINI / 2;
+}
+
+/** A card's nth row as a rectangle: the card's full width, one tile high,
+ *  on the tile row's own line. Drawing these instead of tinting the whole
+ *  card is what gives the band its rows — each is a mini-tile stretched the
+ *  width of the card, so the row reads as one band of colour rather than as
+ *  seven tiles with a wash over them. */
+export function bandRowRect(r: Rect, i: number): Rect {
+  return { x: r.x, y: r.y + i * PITCH, w: r.w, h: MINI };
+}
+
+/** Group outlines drawn on the static layer. The bottom band's two cards
+ *  are not here: they are outlined a row at a time, with their tint. */
+export const OUTLINED: (keyof typeof RECTS)[] = ["identity", "hostcard"];
+
+/** The bottom band's cards, drawn as rows rather than as one rectangle. */
+export const BANDED: (keyof typeof RECTS)[] = ["climate", "services"];
+
+// Text and card insets
+export const TILE_INSET = 20;
+export const LABEL_GAP = 8;
+
+/** The climate card's columns. The airport code is the first tile, the sun
+ *  and moon the second (SUN_COL is both that column's left edge and the
+ *  width the code has to fit in); the three readings share what is left, each
+ *  right-aligned on its own edge so the figures line up down the card
+ *  however wide they run. */
+export const SUN_COL = PITCH; // 120, the second tile's left edge
+const READINGS_X = 2 * PITCH; // 240, the third tile's left edge
+export const CLIMATE_EDGES = [0, 1, 2].map((i) =>
+  Math.round(READINGS_X + ((i + 1) * (HALF * PITCH - GAP - TILE_INSET - READINGS_X)) / 3),
+);
+
+/** A vertical half of a card, for the two halves of the services card. Each
+ *  half is pulled a GAP back from the centre line, so the gutter between a
+ *  right-aligned value and the next half's label is wider than the card's
+ *  own inset — without it "UP NGNX" reads as one run of text. */
+export function half(r: Rect, i: number): Rect {
+  return { x: r.x + i * (r.w / 2 + GAP), y: r.y, w: r.w / 2 - GAP, h: r.h };
+}
 
 // Week strip: Monday to Sunday, each date in the top-right tile of a 2×2
 // group. Seven groups fill the lattice exactly (14 columns), four week rows
@@ -93,14 +167,18 @@ export const DATE_ROWS = [0, 2, 4, 6];
 export const GROUP_W = GROUP_COLS * MINI + (GROUP_COLS - 1) * GAP; // 220
 export const GROUP_H = 2 * MINI + GAP; // 220
 
-// Header strip and the view toggle, above the lattice
+// The view toggle
 export const VIEW_BTN_R = 14;
-export const VIEW_BTN_CX = LAT_X + LAT_W - VIEW_BTN_R;
-export const VIEW_BTN_CY = LAT_Y - VIEW_BTN_R - 8; // 80; also the header's centre line
+/** Centred in the right margin, on the weekday row's own line. It sat at the
+ *  lattice's right edge, which is inside Sunday's box now, and there is no
+ *  room above the box either — but the margin beside the row is empty: the
+ *  paddles only reach the bottom of the lattice. */
+export const VIEW_BTN_CX = LAT_X + LAT_W + Math.round((LOGICAL_W - LAT_X - LAT_W) / 2);
+export const VIEW_BTN_CY = DOW_Y + DOW_H / 2;
 
-// Text and card insets
-export const TILE_INSET = 20;
-export const LABEL_GAP = 8;
+/** The date block sits the same distance from its cell's top and right
+ *  edges, rather than centred in its tile. */
+export const DATE_INSET = 12;
 
 // Alphas (0-255, as pong)
 export const A = {

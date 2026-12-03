@@ -79,6 +79,55 @@ Rust core with GTK4 + SwiftUI shells (about twice the UI work).
 - **openclaw** (2026-10-24): not used. pong's network card checked its
   port (the CLAW row); udash does not. The card keeps its three-row shape,
   so its third row is free for another daemon later.
+- **A VPN check** (2026-12-03): not wanted. The idea was `mullvad-daemon`
+  as a fourth service — a systemd unit like the others, with `mullvad
+  status` reporting Connected / Disconnected / Connecting, and the state
+  shown without the relay name so a location is not given away. Dropped as
+  an idea, not deferred.
+
+  **The free row stays free.** It is the bottom right of the band — the
+  network half's third row — and it is held for a service worth watching
+  rather than filled to make the card look even. **lnd** is the candidate:
+  the Bitcoin node is this Mac's own concern (see the machine notes), and a
+  daemon that is either up or not is exactly the shape the half already
+  draws. Nothing is designed for it yet.
+
+## Symbols: flat, not emoji
+
+Noted 2026-12-04, before anything is built on it. Where udash wants a
+symbol — sun, moon, weather, and whatever follows — it should be a **flat
+glyph in the page's own face and colour**, not a colour emoji. The moon on
+the climate card is the one that exists today, and it is an emoji
+(`moon_glyph`, U+1F311…), so it renders as a small coloured picture in a
+card where everything else is one weight of one typeface.
+
+Candidates the user named, to draw from rather than to take as a spec:
+
+| For | Glyphs |
+|---|---|
+| sun, day | `⚪️` `☼` `☉` `●` `☀︎` |
+| moon, stars, night | `◯` `◖` `◗` `✦` `★` |
+| temperature, conditions | `☀︎` `⛅︎` `❄︎` `❆` `❅` |
+
+Two things to settle before using any of them, both learned the hard way on
+this card already:
+
+- **Force text presentation.** A glyph with an emoji default — `☀` `⛅` `❄`
+  — needs the variation selector U+FE0E after it (that is what the `︎` in
+  `☀︎` is) or the platform draws the colour emoji anyway. `☉` `◖` `✦` `★`
+  have no emoji form and need nothing.
+- **Check the face carries it.** Google Sans Flex is a UI face; it will not
+  have `☉` or `❆`, and a missing glyph falls back silently to whatever the
+  system picks, which is how one symbol ends up in a different typeface
+  from the text beside it. Either confirm coverage, pick a face for symbols
+  deliberately, or draw them as SVG — the dashboard is absolutely
+  positioned divs, so a small inline SVG is no harder than a character and
+  is the only option that guarantees the weight matches.
+
+The phase is real information, so a flat moon needs the eight phases as
+shapes (`◯` `◖` `◗` and the filled/empty pair get four of them), not one
+generic moon. Whether that is worth it, or whether the phase belongs on the
+dashboard at all, is open.
 
 ## The paddles
 
@@ -152,9 +201,10 @@ Rust core with GTK4 + SwiftUI shells (about twice the UI work).
 
 ## Next minor release (v0.2): ideas
 
-Noted 2026-10-24. Not started.
+Noted 2026-10-24. Not started. The VPN check that stood beside this one was
+dropped on 2026-12-03 (see *Dropped*), so sounds is the whole of the list.
 
-1. **Sounds, with a mute button.**
+- **Sounds, with a mute button.**
    - A chime ("ding") on the hour; a different sound when a calendar event
      is coming up (lead time to settle, ~10 min to start; timed events
      only, once per occurrence).
@@ -169,11 +219,6 @@ Noted 2026-10-24. Not started.
      repo: made for udash, or CC0. Short, and padded with a little leading
      silence in case a Bluetooth sink is waking up.
    - Optional: the hour chime lands with the hour's paddle hop.
-2. **Mullvad as a service check.** `mullvad-daemon` is a systemd unit like
-   the others, and `mullvad status` reports Connected / Disconnected /
-   Connecting. It fits the network card's free third row. Show the state
-   only, not the relay name (which gives away a location). `mullvad
-   status` exists on macOS too.
 
 ## Future direction: for other users
 

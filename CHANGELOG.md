@@ -1,5 +1,125 @@
 # Changelog
 
+## 0.6.0 — 2026-12-03
+
+- **The bottom band is six rows of colour, not two tinted cards.** The
+  lattice showed through the tint, so a row of data lay across seven tiles
+  and read as a wash over a grid. Each card now draws its own rows instead
+  — one per row of data, the card's full width and a tile high, with the
+  tile's own hairline and corner radius — and the lattice leaves those rows
+  out. A row of figures sits on one band of colour its own height, which is
+  the whole of the change: three on the left, three on the right.
+
+- **The bottom band is three tile rows, one per row of data.** It was two
+  rows carrying three, so each row stood on a third of two tiles and sat on
+  no grid line at all; now a row is a tile row and its figures are centred
+  on the tile. Everything in the band grew with it — values 40 to 44,
+  labels 28 to 32, units 18 to 24 — the smallest furthest, since the gap
+  between a figure and its unit was set when a row was two thirds of this
+  height. The clock keeps its clearing above but no longer below: the band
+  starts in the row under it.
+- **The sunrise, sunset and moon are drawn, for the first time since
+  October.** The backend has computed all three every cycle since the data
+  layer landed, and the dashboard dropped them when it took pong's layout,
+  which has nowhere to put them. They are the climate card's second column,
+  one per row. They do **not** belong to the city on their row — the times
+  are the primary city's and the moon is nobody's — so each is named, RISE
+  and SET, in the small grey face the units use.
+
+- **The bottom band is two cards of seven columns.** It was four — the
+  readings, a forecast, the chain and the network — at 6/3/3/2 columns,
+  which made the narrowest card the one that could least afford it. Now
+  everything the weather knows is one card and every service is the other,
+  both the same width, with two outlines and two tints where there were
+  four.
+- **The high and low is each city's own.** The forecast card showed three
+  days for the first city, three rows standing beside three city rows: it
+  read as one per city, which it was not. Today's high and low now sits on
+  the city's own row. Open-Meteo already returns the daily block for every
+  city in the same request, so this costs no extra call — and the
+  three-day forecast still arrives in the snapshot for a view that wants it.
+  It sits beside the current temperature, the two readings in the same unit
+  together, with the air quality — an index, not a temperature — last.
+- **The cities are ordered EDI, HAN, PEK.** The row order is the order of
+  `locations` in `weather.json`, and the shipped default now matches. The
+  first entry is still the primary — it drives the sunrise/sunset readout,
+  which nothing currently draws — so the swap changes only what is on
+  screen.
+- **Every reading carries its unit.** The temperature's `°C` was part of the
+  figure and the high/low had no unit at all; both are now drawn like the
+  AQI unit — small, grey, aligned to the figure's baseline — which is what
+  tells three columns of right-aligned numbers apart. The temperature
+  travels from the backend as a bare number, as the AQI always has.
+
+- **One face across the bottom band.** The row labels (TODAY, BTCD, NGNX),
+  the city codes and the AQI unit were set in the regular-weight Ubuntu
+  stack while the values beside them were in the page's bold face, so each
+  card read as two different pieces of type. All of them are now the bold
+  face at the sizes they already had, which leaves weight and colour — not
+  the typeface — to tell a label from its value. The host card's two lines
+  followed, so the bold face is now the only one the dashboard draws with.
+
+- **The clock band shows no mini-tiles.** The time, the palette card and the
+  host card fill those two rows, so the tiles behind them read as texture
+  under the figures rather than as structure. The band is left out of the
+  lattice in the clock view, which leaves the palette card's six solid
+  swatches as the only tiles in it. The row either side of the band is drawn
+  at half opacity, wash and hairline together, so the lattice steps down into
+  the clearing rather than stopping at a hard edge. The calendar view keeps
+  every row at full strength — there the tiles are day cells.
+
+- **Temperature and air quality are one card.** They were a three-column
+  card each, with the city named in both — the name written twice across six
+  tile columns. One card over the same twelve tiles names it once, on the
+  left, and keeps both readings in their own right-aligned column. The unit
+  stays on every value, since with the row named only at its left that is
+  what tells the two columns apart.
+- **Cities are drawn as their airport code** — HAN, EDI, PEK — which fits a
+  three-letter column where "BEIJING" needed seven. Every bundled city
+  carries its own; where a city has more than one main airport it is the
+  code closest to the city's name or to a former name of it (PEK not PKX,
+  BKK not DMK, SHA not PVG, THR not IKA, BOM, CCU, SGN, RGN). A city that is
+  not bundled falls back to the first three letters of its label, and an
+  explicit `label` in weather.json overrides both. `udash --list-cities`
+  shows the code beside each name.
+
+- **The week is named.** A box over each day column carries its weekday,
+  Monday to Sunday, with today's filled. It replaces the single centred
+  "THU 03 DEC", which named today without saying which column today was —
+  and the middle box is always Thursday's, not today's. The names are set in
+  the date numeral's own face, weight and size, so the header, the dates and
+  the month beside them read as one piece of type.
+- **The month shows where it turns** — "NOV 30", "DEC 01" — printed on the
+  first cell of the grid and on any 1st, so a view spanning two months says
+  which is which. It sits beside the numeral rather than over it, in the
+  numeral's own face, weight and size, only dimmer: on one line the numerals
+  stay where they are across the whole grid and the event chips keep their
+  room.
+- The date numeral sits the same distance from its cell's top and right
+  edges, rather than centred in its tile.
+- **The header band keeps the grid's rhythm.** The boxes are 60 tall, and
+  one GAP (20) clear of the lattice and of the top of the window — the same
+  gap the tiles keep from each other, where the row first sat 4px off it.
+  The three come to exactly one tile height, and the lattice is pushed down
+  by that: it was centred in the active area with 70 clear top and bottom,
+  and now sits 100 from the top and 40 from the bottom.
+- The view toggle is centred in the right margin, on the weekday row's line.
+  Its old spot at the lattice's right edge is inside Sunday's box now, and
+  there is no room above the box either — but the margin beside the row is
+  empty, since the paddles only reach the bottom of the lattice.
+- `udash --delete-calendar` removes a calendar: it lists what is configured,
+  takes a name or a number, confirms, and drops the name from
+  `wash_priority` as well — left there it would tint days for a calendar no
+  longer fetched. The calendar itself is untouched; only udash's copy of the
+  address goes. A running udash drops its events within a couple of seconds.
+- `udash --help` and `udash --version` (`-h`, `-V`). Help prints the config
+  and cache folders this build actually reads, since a debug build reads
+  `udash-dev` and help that names the wrong folder is worse than none.
+- An unknown `--option` is refused with a pointer to `--help` instead of
+  opening the window, so `--add-calender` does not look like a command that
+  silently did nothing. Single-dash arguments are still ignored: macOS and
+  the toolkits pass their own.
+
 ## 0.4.0 — 2026-12-03
 
 - **Calendars can be added without editing JSON**: `udash --add-calendar`

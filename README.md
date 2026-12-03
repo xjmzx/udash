@@ -83,17 +83,30 @@ first launch is fizx. `"fizx"` or `"upleb"` pins one.
 ## Command line
 
 ```
-udash --add-calendar    # add a calendar: asks for name, address and colour
-udash --list-calendars  # what is configured, with each address masked
-udash --list-cities     # the 162 bundled cities for weather.json
-udash --check           # fetch everything once, print it as JSON, no window
+udash --add-calendar     # add a calendar: asks for name, address and colour
+udash --delete-calendar  # remove one: asks which, and confirms
+udash --list-calendars   # what is configured, with each address masked
+udash --list-cities      # the 162 bundled cities for weather.json
+udash --check            # fetch everything once, print it as JSON, no window
+udash --version          # -V
+udash --help             # -h; also prints the config and cache folders in use
 ```
+
+`--help` prints the folders this build actually reads, not the table below:
+a debug build reads `udash-dev`. An unknown `--option` is refused with a
+pointer to `--help` rather than opening the window, so a typo does not look
+like a command that silently did nothing.
 
 `--add-calendar` asks for the secret iCal address at a prompt rather than
 taking it as an argument, so it stays out of shell history and the process
 list, then fetches the feed once to check it answers and parses before
 writing. The write is atomic and stays 0600. A running udash picks the new
 calendar up within a couple of seconds — no restart.
+
+`--delete-calendar` lists what is configured and takes a name or a number,
+then confirms before writing. It also drops the name from `wash_priority`,
+which would otherwise tint days for a calendar that is no longer fetched.
+Only udash's copy of the address goes; the calendar itself is untouched.
 
 These all read the same config as the app (a debug build reads `udash-dev`).
 `--check`'s output includes your calendar events, so treat it as private.
@@ -105,12 +118,39 @@ lands. The same has always been true of `--list-cities` and `--check`.
 
 ### Weather (`weather.json`)
 
-Up to three cities; the first also drives sunrise/sunset and the 3-day
-forecast. An entry is a name (`"Edinburgh"`), coordinates
+Up to three cities, drawn top to bottom in the order they are listed; the
+first also drives the sunrise/sunset readout. The config is read once at
+startup, so reordering it takes effect on the next launch. An entry is a name (`"Edinburgh"`), coordinates
 (`"55.95,-3.19"`), or an object with `name`, `latitude` + `longitude` and
 `label`. Bundled names resolve offline; other names are geocoded once via
 Open-Meteo and cached. `"model"` optionally pins an Open-Meteo model.
 Refreshed every 30 minutes.
+
+The climate card is a row per city: the **airport code**, the current
+temperature, today's high and low, and the air quality — HAN, EDI, PEK —
+so the name is written once for all three readings instead of once per
+card. The two temperatures sit together, with the index that is not a
+temperature at the end. Its second column is the sky: the primary city's
+sunrise and sunset, and tonight's moon. Those belong to no city in
+particular — the times are the first entry's — so the two times are
+labelled RISE and SET rather than left to look like a third reading on the
+row they sit on. The high and low is each city's own; it used to be a three-day
+forecast for the first city alone, three rows that sat beside three city
+rows and read as one per city. Open-Meteo returns the daily block for every
+city in the same request, so the per-city reading costs no extra call.
+Each bundled city carries its own code (`udash --list-cities` shows them);
+where a city has more than one main airport it is the code closest to the
+city's name or to a former name of it, so Beijing is PEK and not PKX, Ho Chi
+Minh City is SGN, Shanghai is SHA, Tehran is THR. A city that is not bundled
+falls back to the first three letters of its name, and `label` overrides
+both — set it to anything you would rather see.
+
+Air quality is Open-Meteo's `us_aqi`: the US EPA index, a single 0–500
+number computed from PM2.5, PM10, ozone, NO₂, SO₂ and CO, whichever is worst
+at the time. It is an index, not a concentration, so it has no unit beyond
+"AQI" — the colour bands are 50 / 100 / 150. Every reading carries its unit
+in small grey type beside the figure, which is what tells three columns of
+right-aligned numbers apart.
 
 ### Calendars (`calendars.json`)
 

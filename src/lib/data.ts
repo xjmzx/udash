@@ -9,11 +9,14 @@ import { mockSnapshot } from "../dev/mock";
 export type Rgb = [number, number, number];
 
 export interface WeatherState {
-  cities: { label: string; temp: string }[];
+  cities: { label: string; code: string; temp: string; hilo: string }[];
   /** band: 0 good, 1 moderate, 2 unhealthy for sensitive groups, 3 unhealthy+ */
   aqi: { label: string; text: string; band: number | null }[];
   /** primary city's sunrise, sunset: local "HH:MM" */
   sun: [string, string] | null;
+  /** The primary city's next three days. Nothing draws it since the climate
+   *  card went to a per-city high and low; it still arrives, so a forecast
+   *  view can have it without a backend change. */
   forecast: { day: string; hilo: string }[];
   moon: string;
   updated: string | null;

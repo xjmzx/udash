@@ -3,7 +3,9 @@
 // event titles greedily to fit, and ellipsises labels that overrun.
 
 export const FONTS = {
-  // pong's UBUNTU_STACK
+  // pong's UBUNTU_STACK. Nothing draws with it now — every piece of text on
+  // the dashboard is the bold face below — but it is the regular-weight
+  // stack to reach for if quiet text ever comes back.
   ui: (px: number) => `${px}px Ubuntu, Helvetica, Arial, "Nimbus Sans", "Liberation Sans", sans-serif`,
   // Google Sans Flex Bold (clock, temperatures, date numerals): the bundled
   // static file pong uses ("Udash Clock", src/index.css), then the installed

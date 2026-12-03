@@ -1,9 +1,11 @@
 //! Daemon status for the chain and network cards, ported from pong.
 //!
-//! Both cards show the same rows on every OS: BTCD, ELEC and BLOCK on the
-//! chain card, NGNX and TOR on the network card. (pong also checked
-//! openclaw's port; dropped 2026-10-24 as unused, which leaves the network
-//! card's third row free.)
+//! Both halves of the services card show the same rows on every OS: BTCD,
+//! ELEC and BLOCK on the chain half, NGNX and TOR on the network half.
+//! (pong also checked openclaw's port; dropped 2026-10-24 as unused, which
+//! leaves the network half's third row free. A VPN check was considered for
+//! it and dropped on 2026-12-03; the row is held for a daemon worth
+//! watching, lnd the likeliest — see docs/plan.md, *Dropped*.)
 //!
 //! Linux reads `systemctl` state per unit. macOS reads `launchctl list`,
 //! which covers Homebrew services and hand-written launch agents alike, and
