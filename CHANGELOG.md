@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-08
 
 - **A calendars page.** A new toggle at the top left, the view toggle's
   mirror, opens a page listing every configured calendar: a numbered swatch
