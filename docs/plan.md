@@ -233,9 +233,10 @@ dropped on 2026-12-03 (see *Dropped*), so sounds is the whole of the list.
     reuse the same validated write path and suits adding several at once,
     which is how calendars actually arrive. Worth preferring to a panel on
     effort alone.
-  - A panel is still the only route on **Windows**, where the release build
-    has no console and `--add-calendar` prints nothing. That is not a reason
-    to build one: Windows is not a priority (see *Still open*).
+  - **Windows** no longer needs a panel either: since 2026-12-08 the
+    release build gets a console for these commands (its own window for
+    `--add-calendar` and `--delete-calendar`, the calling terminal for the
+    rest), so the CLI is the route there too.
   - Whatever comes next should reuse `calendar::insert_calendar` and
     `add_to_file` rather than writing the file again: atomic write, mode
     0600, duplicate name and address guards, unknown colours refused, every
@@ -298,8 +299,9 @@ Kept from the rebuild plan, for when the lock comes back.
 
 - **Windows build** — cheap with Tauri; drop it if no longer wanted.
   Linux and macOS are what matter (restated 2026-12-03); Windows is not
-  a priority, which is why the console gap in the calendar commands is
-  recorded rather than worked around.
+  a priority. A local build was made and installed on 2026-12-08, which
+  closed the console gap in the calendar commands and made the services
+  probes spawn without console windows; there is still no release job.
 - **GitHub repo** — not created yet. **Public, as long as all private data
   stays local** (decided 2026-10-24). If anything private ever has to be
   committed to the repo, the repo goes private instead. In practice:

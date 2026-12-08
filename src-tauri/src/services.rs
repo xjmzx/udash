@@ -179,6 +179,10 @@ fn block_row(info: &str) -> Row {
 async fn probe(cmd: &str, args: &[&str], timeout: Duration) -> String {
     let mut command = Command::new(cmd);
     command.args(args).kill_on_drop(true);
+    // A GUI app on Windows opens a console window for every child process
+    // unless told not to (CREATE_NO_WINDOW).
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
     // An app opened from Finder gets PATH=/usr/bin:/bin:/usr/sbin:/sbin, with
     // neither Homebrew nor /usr/local/bin, where bitcoin-cli usually lives.
     #[cfg(target_os = "macos")]

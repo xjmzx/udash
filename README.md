@@ -45,7 +45,10 @@ git tag v0.1.1 && git push origin main v0.1.1
 It can also be run by hand from the Actions tab, naming an existing tag. The
 Linux job creates the release and owns its notes; the macOS job appends its
 `.dmg` to it. There is no Windows job — whether Windows is wanted is still
-open. The `.dmg` is unsigned and un-notarised, like the rest of the suite, so
+open. A local Windows build works (`npm run tauri build -- --bundles nsis`);
+it needs CMake on `PATH`, because rustls's default crypto backend
+(`aws-lc-sys`) builds with it there, and `AWS_LC_SYS_PREBUILT_NASM=1` saves
+installing NASM as well. The `.dmg` is unsigned and un-notarised, like the rest of the suite, so
 Gatekeeper refuses its first launch until the app is opened from the context
 menu or cleared with `xattr -dr com.apple.quarantine /Applications/udash.app`.
 
@@ -111,10 +114,14 @@ Only udash's copy of the address goes; the calendar itself is untouched.
 These all read the same config as the app (a debug build reads `udash-dev`).
 `--check`'s output includes your calendar events, so treat it as private.
 
-**On Windows these print nothing.** The release build sets
-`windows_subsystem = "windows"`, so it detaches from the console; use a debug
-build there, or edit `calendars.json` by hand, until the settings panel
-lands. The same has always been true of `--list-cities` and `--check`.
+**On Windows** the release build sets `windows_subsystem = "windows"` and
+has no console of its own, so it finds one. `--add-calendar` and
+`--delete-calendar` open a console window of their own, which waits for
+Enter when they finish: a shell does not wait for a GUI program, so in the
+calling terminal the shell and udash would both read the keyboard. The
+others print into the terminal they were run from, or into a file or pipe
+when redirected. A shortcut whose target is `udash.exe --add-calendar` makes
+the first two usable without a terminal.
 
 ### Weather (`weather.json`)
 

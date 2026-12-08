@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **The calendar commands work on Windows.** The release build has no
+  console, so `--add-calendar` and the rest printed nothing and read
+  nothing. Now `--add-calendar` and `--delete-calendar` open a console
+  window of their own and wait for Enter at the end, and the other flags
+  print into the terminal they were run from (or into a redirect). Linux,
+  macOS and debug builds are unchanged.
+- **No console windows from the services card on Windows.** Its probes
+  (`systemctl`, `bitcoin-cli`, `curl`) now spawn with `CREATE_NO_WINDOW`;
+  without it every refresh would flash a console in front of the dashboard.
+
 ## 0.6.0 — 2026-12-03
 
 - **The bottom band is six rows of colour, not two tinted cards.** The
