@@ -143,6 +143,14 @@ pub fn list_calendars() {
 pub fn add_calendar() -> i32 {
     config::init();
     calendar::ensure_config();
+    let have = calendar::load_config().calendars.len();
+    if have >= calendar::MAX_CALENDARS {
+        eprintln!(
+            "udash already holds {have} calendars, its limit is {}; remove one with `udash --delete-calendar` first",
+            calendar::MAX_CALENDARS
+        );
+        return 2;
+    }
     println!("Adding a calendar to {}", calendar::config_path().display());
     println!("The address is Google Calendar > Settings and sharing > Integrate calendar >");
     println!("\"Secret address in iCal format\". It is a password in all but name: the file");

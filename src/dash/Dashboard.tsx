@@ -8,6 +8,7 @@ import type { Identity } from "../lib/tauri";
 import {
   A,
   BAND_ROWS,
+  CAL_SLOTS,
   CLIMATE_EDGES,
   SUN_COL,
   CLOCK_BAND_FADE,
@@ -26,6 +27,8 @@ import {
   LAT_COLS,
   LAT_H,
   LAT_ROWS,
+  LAT_W,
+  LIST_BTN_CX,
   LAT_X,
   LAT_Y,
   LOGICAL_H,
@@ -44,6 +47,7 @@ import {
   VIEW_BTN_R,
   bandRowCY,
   bandRowRect,
+  calSlot,
   dayWashAlpha,
   half,
   pastFgAlpha,
@@ -52,7 +56,7 @@ import {
 import { rgba, type Palette, type Rgb } from "./palette";
 import { FONTS, fontBox, textWidth, wrapLines } from "./text";
 
-export type View = "clock" | "calendar";
+export type View = "clock" | "calendar" | "calendars";
 
 const box = (r: Rect): CSSProperties => ({ position: "absolute", left: r.x, top: r.y, width: r.w, height: r.h });
 
@@ -699,14 +703,16 @@ function WeekHeader({ pal, now }: { pal: Palette; now: Date }) {
   );
 }
 
-/** Clock view: a 2×2 grid icon in accent. Calendar view: a calendar icon in
- *  mauve. Clicking flips the view. */
+/** Clock view (and the calendars page): a 2×2 grid icon in accent, which
+ *  opens the calendar view. Calendar view: a calendar icon in mauve, which
+ *  goes back to the clock. */
 function ViewToggle({ pal, view, onToggle }: { pal: Palette; view: View; onToggle: () => void }) {
   const hit = VIEW_BTN_R + 6;
-  const color = rgba(view === "clock" ? pal.accent : pal.mauve);
+  const toCalendar = view !== "calendar";
+  const color = rgba(toCalendar ? pal.accent : pal.mauve);
   return (
     <button
-      aria-label={view === "clock" ? "Show calendar view" : "Show clock view"}
+      aria-label={toCalendar ? "Show calendar view" : "Show clock view"}
       onClick={onToggle}
       style={{
         position: "absolute",
@@ -722,7 +728,7 @@ function ViewToggle({ pal, view, onToggle }: { pal: Palette; view: View; onToggl
       }}
     >
       <svg width={2 * hit} height={2 * hit} viewBox={`${-hit} ${-hit} ${2 * hit} ${2 * hit}`} style={{ display: "block" }}>
-        {view === "clock" ? (
+        {toCalendar ? (
           [-10, 1].flatMap((x) => [-10, 1].map((y) => <rect key={`${x}${y}`} x={x} y={y} width={9} height={9} rx={2} fill={color} />))
         ) : (
           <g fill="none" stroke={color} strokeWidth={2}>
@@ -734,6 +740,226 @@ function ViewToggle({ pal, view, onToggle }: { pal: Palette; view: View; onToggl
         )}
       </svg>
     </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Calendars page: which calendars are configured, and which colour is whose
+
+/** The left margin's toggle, the view toggle's mirror: three swatch-and-line
+ *  rows, a legend in miniature. Accent opens the calendars page; mauve, on
+ *  it, goes back to the clock. */
+function ListToggle({ pal, view, onToggle }: { pal: Palette; view: View; onToggle: () => void }) {
+  const hit = VIEW_BTN_R + 6;
+  const open = view === "calendars";
+  const color = rgba(open ? pal.mauve : pal.accent);
+  return (
+    <button
+      aria-label={open ? "Show clock view" : "Show calendars"}
+      onClick={onToggle}
+      style={{
+        position: "absolute",
+        left: LIST_BTN_CX - hit,
+        top: VIEW_BTN_CY - hit,
+        width: 2 * hit,
+        height: 2 * hit,
+        padding: 0,
+        border: 0,
+        borderRadius: "50%",
+        background: "transparent",
+        cursor: "pointer",
+      }}
+    >
+      <svg width={2 * hit} height={2 * hit} viewBox={`${-hit} ${-hit} ${2 * hit} ${2 * hit}`} style={{ display: "block" }}>
+        {[-9, -1, 7].map((y) => (
+          <g key={y} fill={color}>
+            <rect x={-11} y={y - 2.5} width={5} height={5} rx={1.5} />
+            <rect x={-3} y={y - 1.5} width={14} height={3} rx={1.5} />
+          </g>
+        ))}
+      </svg>
+    </button>
+  );
+}
+
+/** The calendars page's header: one bar the lattice's width where the
+ *  weekday boxes sit, since the columns under it are not days. */
+function CalendarsHeader({ pal, count }: { pal: Palette; count: number }) {
+  return (
+    <div
+      style={{
+        ...box({ x: LAT_X, y: DOW_Y, w: LAT_W, h: DOW_H }),
+        background: rgba(pal.mauve, A.tileBg),
+        borderRadius: HL_RADIUS,
+        font: FONTS.clock(30),
+        lineHeight: `${DOW_H}px`,
+        color: rgba(pal.mauveFade),
+        textAlign: "center",
+        whiteSpace: "pre",
+      }}
+    >
+      {`CALENDARS  ${count}`}
+    </div>
+  );
+}
+
+/** When a calendar's next event is, short: "TODAY 10:00", "THU 18:30",
+ *  "DEC 21" past the coming week. `start` is local RFC 3339, so its date
+ *  part is read as written rather than through the browser's zone. */
+function whenLabel(next: NonNullable<CalendarState["calendars"][number]["next"]>, now: Date): string {
+  const [y, m, d] = next.start.slice(0, 10).split("-").map(Number);
+  const day = new Date(y, m - 1, d);
+  const delta = dayNumber(day) - dayNumber(now);
+  const date =
+    delta === 0 ? "TODAY" : delta === 1 ? "TOMORROW" : delta < 7 ? DOW[day.getDay()] : `${MON[day.getMonth()]} ${pad2(d)}`;
+  return next.all_day || !next.time ? date : `${date} ${next.time}`;
+}
+
+const rgbKey = (c: Rgb) => c.join(",");
+
+/** One calendar per 2×2 group. Top left, a solid swatch of the colour its
+ *  event chips are drawn in, numbered as `--delete-calendar` numbers them.
+ *  Top right, its marks: TINT n when it tints days (n its place in
+ *  wash_priority), SHARED when another calendar has the same colour — the
+ *  chips cannot tell those two apart, which is the thing this page is for.
+ *  Below, the name and the next event, or the feed's error. */
+function CalendarsPage({ cal, pal, now }: { cal: CalendarState; pal: Palette; now: Date }) {
+  const list = cal.calendars;
+  const numFont = FONTS.clock(30);
+  const numBox = fontBox(numFont);
+  const nameFont = FONTS.event(24);
+  const nameH = fontBox(nameFont).height;
+  const smallFont = FONTS.event(18);
+  const smallH = fontBox(smallFont).height;
+  // the chips' own fallback, so the swatch is the colour the chip shows
+  const colorOf = (c: Rgb | null) => c ?? pal.muted;
+
+  const counts = new Map<string, number>();
+  for (const c of list) counts.set(rgbKey(colorOf(c.color)), (counts.get(rgbKey(colorOf(c.color))) ?? 0) + 1);
+
+  if (!list.length) {
+    return (
+      <div
+        style={{
+          ...box(calSlot(0)),
+          width: LAT_W,
+          height: GROUP_H,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          font: nameFont,
+          color: rgba(pal.mauveFade),
+          whiteSpace: "pre",
+        }}
+      >
+        {cal.status === "starting" ? "LOADING…" : "NO CALENDARS YET — ADD ONE WITH  udash --add-calendar"}
+      </div>
+    );
+  }
+
+  const overflow = list.length > CAL_SLOTS;
+  const shown = overflow ? list.slice(0, CAL_SLOTS - 1) : list;
+  const line = (text: string, font: string, h: number, color: string): ReactNode => (
+    <div style={{ font, lineHeight: `${h}px`, color, whiteSpace: "pre", overflow: "hidden", textOverflow: "ellipsis" }}>
+      {text}
+    </div>
+  );
+
+  return (
+    <>
+      {shown.map((c, i) => {
+        const g = calSlot(i);
+        const color = colorOf(c.color);
+        const tint = cal.wash_priority.findIndex((w) => w.trim() === c.name.trim());
+        const shared = (counts.get(rgbKey(color)) ?? 0) > 1;
+        const marks: [string, Rgb][] = [];
+        if (tint >= 0) marks.push([`TINT ${tint + 1}`, color]);
+        if (shared) marks.push(["SHARED", pal.alert]);
+        const detail: ReactNode[] = [];
+        if (c.error) {
+          detail.push(line("FEED FAILED", smallFont, smallH, rgba(pal.alert)));
+          detail.push(line(c.error, smallFont, smallH, rgba(pal.mauveFade)));
+        } else if (c.next) {
+          detail.push(line(whenLabel(c.next, now), smallFont, smallH, rgba(pal.accent)));
+          detail.push(line(c.next.summary.toUpperCase(), smallFont, smallH, rgba(pal.mauveFade)));
+        } else {
+          detail.push(line(cal.status === "starting" ? "LOADING…" : "NOTHING AHEAD", smallFont, smallH, rgba(pal.mauveFade)));
+        }
+        return (
+          <div key={`cal-${i}`}>
+            <div style={{ ...box(g), background: rgba(color, A.cardTint), borderRadius: HL_RADIUS }} />
+            <div
+              style={{
+                ...box({ x: g.x, y: g.y, w: MINI, h: MINI }),
+                background: rgba(color),
+                borderRadius: HL_RADIUS,
+                font: numFont,
+                lineHeight: `${numBox.height}px`,
+                color: rgba([0, 0, 0], A.chip),
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {pad2(i + 1)}
+            </div>
+            <div
+              style={{
+                ...box({ x: g.x + PITCH, y: g.y + DATE_INSET, w: MINI - DATE_INSET, h: MINI - DATE_INSET }),
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-end",
+                gap: CHIP.eventGap,
+              }}
+            >
+              {marks.map(([text, bg]) => (
+                <span
+                  key={text}
+                  style={{
+                    padding: `4px ${CHIP.padX - 3}px`,
+                    background: rgba(bg, A.chip),
+                    borderRadius: CHIP.radius,
+                    font: smallFont,
+                    lineHeight: `${smallH}px`,
+                    color: rgba([0, 0, 0], A.chip),
+                    whiteSpace: "pre",
+                  }}
+                >
+                  {text}
+                </span>
+              ))}
+            </div>
+            <div
+              style={{
+                ...box({ x: g.x + DATE_INSET, y: g.y + PITCH, w: g.w - 2 * DATE_INSET, h: MINI }),
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "center",
+              }}
+            >
+              {line(c.name.toUpperCase(), nameFont, nameH, rgba(pal.text))}
+              {detail}
+            </div>
+          </div>
+        );
+      })}
+      {overflow && (
+        <div
+          style={{
+            ...box(calSlot(CAL_SLOTS - 1)),
+            background: rgba(pal.muted, A.cardTint),
+            borderRadius: HL_RADIUS,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            font: numFont,
+            color: rgba(pal.mauveFade),
+          }}
+        >
+          {`+${list.length - shown.length}`}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -831,6 +1057,7 @@ export default function Dashboard({ snap, pal, ident }: { snap: Snapshot | null;
   }, []);
   const washPriority = useMemo(() => snap?.calendar.wash_priority ?? [], [snap]);
   const clockView = view === "clock";
+  const listView = view === "calendars";
 
   return (
     <Stage bg={pal.bg}>
@@ -845,9 +1072,11 @@ export default function Dashboard({ snap, pal, ident }: { snap: Snapshot | null;
       {clockView && <HostCard pal={pal} ident={ident} />}
       {clockView && <Clock pal={pal} now={now} />}
       {clockView && snap && <Cards snap={snap} pal={pal} />}
-      {snap && <WeekStrip cal={snap.calendar} pal={pal} view={view} washPriority={washPriority} now={now} />}
-      <WeekHeader pal={pal} now={now} />
-      <ViewToggle pal={pal} view={view} onToggle={() => setView((v) => (v === "clock" ? "calendar" : "clock"))} />
+      {!listView && snap && <WeekStrip cal={snap.calendar} pal={pal} view={view} washPriority={washPriority} now={now} />}
+      {listView && snap && <CalendarsPage cal={snap.calendar} pal={pal} now={now} />}
+      {listView ? <CalendarsHeader pal={pal} count={snap?.calendar.calendars.length ?? 0} /> : <WeekHeader pal={pal} now={now} />}
+      <ListToggle pal={pal} view={view} onToggle={() => setView((v) => (v === "calendars" ? "clock" : "calendars"))} />
+      <ViewToggle pal={pal} view={view} onToggle={() => setView((v) => (v === "calendar" ? "clock" : "calendar"))} />
       <Paddles pal={pal} now={now} />
     </Stage>
   );

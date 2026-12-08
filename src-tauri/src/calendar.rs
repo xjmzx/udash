@@ -369,6 +369,11 @@ pub fn mask_url(url: &str) -> String {
     format!("{host} · {}-character address", url.chars().count())
 }
 
+/// The most calendars `--add-calendar` will add. The calendars page lays
+/// one out per 2×2 tile group, and the lattice holds 28 of those; 20 leaves
+/// room for a hand-edited file to run over without the page overflowing.
+pub const MAX_CALENDARS: usize = 20;
+
 /// Insert one calendar into a parsed `calendars.json`, leaving every other
 /// key alone — the template's `_comment` included, and anything a later
 /// version puts there. Pure, so the rules are testable without a config
@@ -403,6 +408,9 @@ pub fn insert_calendar(
         .or_insert_with(|| serde_json::json!([]))
         .as_array_mut()
         .ok_or("the \"calendars\" key is not a list")?;
+    if list.len() >= MAX_CALENDARS {
+        return Err(format!("udash holds at most {MAX_CALENDARS} calendars; remove one first"));
+    }
     for c in list.iter() {
         if c.get("name").and_then(|v| v.as_str()).map(str::trim) == Some(name) {
             return Err(format!("a calendar called {name:?} is already there"));
@@ -632,6 +640,16 @@ mod tests {
         assert!(insert_calendar(&mut d, "Two", "https://x/c.ics", Some("puce"), false).is_err(), "unknown colour");
         assert!(insert_calendar(&mut d, "Two", "https://x/c.ics", Some("#ff8800"), false).is_ok(), "hex colour");
         assert_eq!(d["calendars"].as_array().unwrap().len(), 2, "only the valid one landed");
+    }
+
+    #[test]
+    fn insert_stops_at_the_limit() {
+        let mut d = doc(r#"{"calendars":[]}"#);
+        for i in 0..MAX_CALENDARS {
+            insert_calendar(&mut d, &format!("C{i}"), &format!("https://x/{i}.ics"), None, false).unwrap();
+        }
+        assert!(insert_calendar(&mut d, "One more", "https://x/more.ics", None, false).is_err());
+        assert_eq!(d["calendars"].as_array().unwrap().len(), MAX_CALENDARS);
     }
 
     #[test]

@@ -176,6 +176,27 @@ export const VIEW_BTN_R = 14;
 export const VIEW_BTN_CX = LAT_X + LAT_W + Math.round((LOGICAL_W - LAT_X - LAT_W) / 2);
 export const VIEW_BTN_CY = DOW_Y + DOW_H / 2;
 
+/** The calendars page's toggle: the view toggle's mirror, centred in the
+ *  left margin on the same line. The left paddle, like the right, only
+ *  travels the lattice's height, so the margin beside the weekday row is
+ *  free on this side too. */
+export const LIST_BTN_CX = Math.round(LAT_X / 2);
+
+/** The calendars page: one calendar per 2×2 group, the calendar view's day
+ *  cell, in reading order — seven across, four down. 28 slots for at most
+ *  MAX_CALENDARS (20) added through the CLI; a hand-edited file past 28
+ *  ends in a "+N" slot rather than running off the lattice. */
+export const CAL_SLOT_COLS = DATE_COLS.length; // 7
+export const CAL_SLOT_ROWS = DATE_ROWS.length; // 4
+export const CAL_SLOTS = CAL_SLOT_COLS * CAL_SLOT_ROWS; // 28
+
+/** The top-left tile of slot `i`'s group. */
+export function calSlot(i: number): Rect {
+  const col = (i % CAL_SLOT_COLS) * GROUP_COLS;
+  const row = Math.floor(i / CAL_SLOT_COLS) * 2;
+  return latRect(col, row, GROUP_COLS, 2);
+}
+
 /** The date block sits the same distance from its cell's top and right
  *  edges, rather than centred in its tile. */
 export const DATE_INSET = 12;

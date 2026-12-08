@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A calendars page.** A new toggle at the top left, the view toggle's
+  mirror, opens a page listing every configured calendar: a numbered swatch
+  in its chip colour, the name, the next event (or the feed's error), and
+  marks for calendars that tint days or share a colour with another. Room
+  for 28; `--add-calendar` now stops at 20.
+
 - **The calendar commands work on Windows.** The release build has no
   console, so `--add-calendar` and the rest printed nothing and read
   nothing. Now `--add-calendar` and `--delete-calendar` open a console

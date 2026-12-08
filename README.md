@@ -10,8 +10,16 @@ fizx/upleb theme alternation.
 
 **Status:** steps 1–3 of [docs/plan.md](docs/plan.md) are done: the app
 shell, the data back end, and pong's dashboard layout — clock view and the
-4-week calendar view (toggle at the top right), both themes. Packaging and
-releases come next.
+4-week calendar view (toggle at the top right), a calendars page (toggle at
+the top left), both themes. Packaging and releases come next.
+
+The calendars page lists what `calendars.json` holds, one 2×2 tile group
+each: a swatch in the colour its event chips use, numbered as
+`--delete-calendar` numbers them, the name, and the next event or the feed's
+error. **TINT n** marks a calendar that tints days (n is its place in
+`wash_priority`); **SHARED** marks two calendars with the same colour, whose
+chips cannot be told apart. udash holds at most 20 calendars;
+`--add-calendar` refuses a 21st.
 
 For layout work without the app, `npm run dev` in a plain browser shows the
 dashboard with made-up data (`src/dev/mock.ts`); add `?theme=upleb` for the

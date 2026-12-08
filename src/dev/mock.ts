@@ -13,6 +13,33 @@ const FLAMINGO: [number, number, number] = [230, 124, 115];
 const PISTACHIO: [number, number, number] = [125, 188, 88];
 const MANGO: [number, number, number] = [255, 173, 70];
 
+/** Twenty calendars, the most `--add-calendar` allows, for the calendars
+ *  page: Google palette colours, one pair sharing a colour, one with none
+ *  set, one whose feed fails. [name, colour, days ahead of the next event or
+ *  null, its time or null for all-day, its summary] */
+const CALENDARS: [string, [number, number, number] | null, number | null, string | null, string][] = [
+  ["Run", PISTACHIO, 0, "18:00", "Easy 5k"],
+  ["Work", MANGO, 1, "10:00", "Team call about the quarterly plan and budget"],
+  ["Gym", FLAMINGO, 1, "18:00", "Legs"],
+  ["Leave", PEACOCK, 2, null, "Off"],
+  ["Birthdays", [142, 36, 170], 12, null, "Sam"],
+  ["Bins", [97, 97, 97], 3, null, "Recycling"],
+  ["Football", [11, 128, 67], 5, "19:45", "Five-a-side"],
+  ["Holidays UK", [213, 0, 0], 17, null, "Christmas Day"],
+  ["Choir", [121, 134, 203], 2, "19:30", "Rehearsal"],
+  ["School", [246, 191, 38], 0, "15:15", "Pick-up"],
+  ["Dentist & GP", [121, 85, 72], 30, "09:10", "Check-up"],
+  ["Book club", [197, 202, 233], 9, "20:00", "Chapter 4"],
+  ["Allotment", [125, 188, 88], 4, "08:00", "Watering rota"],
+  ["Club nights", [244, 81, 30], 6, "23:00", "Warehouse"],
+  ["Releases", [41, 121, 255], null, null, ""],
+  ["Flights", [3, 155, 229], 22, "06:40", "EDI → HAN"],
+  ["Plants", null, 1, null, "Feed the fern"],
+  ["Car", [167, 155, 142], 40, null, "MOT due"],
+  ["Pod recordings", [149, 117, 205], 3, "14:00", "Episode 31"],
+  ["Shared house", [15, 152, 113], 0, "21:00", "House meeting"],
+];
+
 export function mockIdentity(): Identity {
   return { user: "you", host: "this-box", version: "0.1.0" };
 }
@@ -73,10 +100,17 @@ export function mockSnapshot(now = new Date()): Snapshot {
     calendar: {
       status: "ok",
       wash_priority: ["Leave", "Gym", "Run"],
-      calendars: [
-        { name: "Run", color: PISTACHIO, next: null, error: null },
-        { name: "Work", color: MANGO, next: null, error: null },
-      ],
+      calendars: CALENDARS.map(([name, color, ahead, time, summary]) => {
+        const error = name === "Releases" ? "HTTP 404 from calendar.google.com" : null;
+        if (ahead === null || error) return { name, color, next: null, error };
+        const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + ahead);
+        return {
+          name,
+          color,
+          next: { start: `${iso(d)}T${time ?? "00:00"}:00+00:00`, all_day: time === null, time, summary, location: "" },
+          error,
+        };
+      }),
       by_date,
       updated: now.toISOString(),
     },
