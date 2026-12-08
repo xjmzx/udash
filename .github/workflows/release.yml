@@ -2,14 +2,12 @@ name: Release
 
 # Fires on any pushed tag starting with `v` (e.g. v0.1.0, v0.2.0-beta.1) and
 # can also be kicked off manually from the Actions tab. Publishes a GitHub
-# Release with a .deb for Linux x86_64 and a .dmg for macOS arm64.
+# Release with a .deb for Linux x86_64, a .dmg for macOS arm64 and an NSIS
+# installer for Windows x86_64.
 #
 # The jobs cannot share a runner — each build needs its own platform's
 # WebView — so the Linux job creates the release and owns its notes, and
 # every other job only appends its own asset to it.
-#
-# A Windows (NSIS .exe) job would follow the same shape; whether Windows is
-# wanted at all is still open (docs/plan.md, "Still open").
 
 on:
   push:
@@ -182,3 +180,75 @@ jobs:
           prerelease: ${{ contains(steps.tag.outputs.tag, '-') }}
           files: |
             src-tauri/target/release/bundle/dmg/*.dmg
+
+  build-windows-x86_64:
+    name: Build Windows x86_64
+    # Runs after the Linux job so the release (and its notes) already exist;
+    # this job only appends the Windows installer to it. Same shape as the
+    # Windows job in ntree, nplay, nping and ndisc.
+    needs: build-linux-x86_64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install npm deps
+        run: npm ci
+
+      # No test step, as on macOS: the Linux job owns the tests.
+      #
+      # Unlike the rest of the suite, udash's rustls uses aws-lc-rs, whose
+      # aws-lc-sys builds with CMake on Windows (the runner image has it) and
+      # wants NASM for its assembly (the runner image does not). The crate
+      # ships that assembly prebuilt for x86_64 Windows; this opts into it.
+      #
+      # `--bundles nsis` matters: tauri.conf.json says `"targets": "all"`,
+      # which would also try WiX/MSI. The runner has the MSVC build tools and
+      # WebView2; the bundler downloads NSIS itself.
+      #
+      # At runtime on Windows: the services card takes the Linux backend and
+      # finds no systemctl, so its daemon rows read "unknown"; every probe
+      # spawns with CREATE_NO_WINDOW. The calendar flags get a console of
+      # their own (src-tauri/src/main.rs).
+      - name: Build Tauri bundle (NSIS installer)
+        env:
+          AWS_LC_SYS_PREBUILT_NASM: "1"
+        run: npm run tauri build -- --bundles nsis
+
+      # Reuse the Linux job's tag logic. `shell: bash` because the default
+      # shell on windows runners is PowerShell, which can't parse the
+      # `${GITHUB_REF#refs/tags/}` expansion.
+      - name: Determine tag
+        id: tag
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Appends the .exe to the release the Linux job already published, as
+      # the macOS job appends its .dmg.
+      - name: Upload Windows installer to release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          prerelease: ${{ contains(steps.tag.outputs.tag, '-') }}
+          files: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe

@@ -182,12 +182,13 @@ dashboard at all, is open.
    file, Open-Meteo JSON, `systemctl` output).
 3. **Match the dashboard** — every card, the layout and both themes, checked
    side by side against `pong --dashboard`.
-4. **Ship** — tag-triggered release for Linux `.deb` and macOS `.dmg`;
-   Windows still open.
+4. **Ship** — tag-triggered release for Linux `.deb`, macOS `.dmg` and
+   Windows NSIS `.exe`.
    The `.deb` job is in place (2026-10-24, modelled on dstack's
    `release.yml`) and the macOS `.dmg` job beside it (2026-11-04, in nping's
    shape: it `needs` the Linux job, which owns the release notes, and only
-   appends its asset). A Windows job would follow the same shape.
+   appends its asset). The Windows job followed in the same shape
+   (2026-12-08, after v0.7.0).
    Then point pong's README at udash; pong stays private as an archive.
 5. **macOS** — the dashboard comes with step 3. Daemon checks done
    2026-11-03: the cards show the same rows as Linux, from `launchctl list`
@@ -297,11 +298,11 @@ Kept from the rebuild plan, for when the lock comes back.
 
 ## Still open
 
-- **Windows build** — cheap with Tauri; drop it if no longer wanted.
-  Linux and macOS are what matter (restated 2026-12-03); Windows is not
-  a priority. A local build was made and installed on 2026-12-08, which
-  closed the console gap in the calendar commands and made the services
-  probes spawn without console windows; there is still no release job.
+- **Windows** — built and released since 2026-12-08 (the release job
+  follows v0.7.0), but still not a priority: Linux and macOS are what
+  matter (restated 2026-12-03). The services card has no Windows backend,
+  so its daemon rows read "unknown" there; give it one only if a Windows
+  box ever runs the daemons.
 - **GitHub repo** — not created yet. **Public, as long as all private data
   stays local** (decided 2026-10-24). If anything private ever has to be
   committed to the repo, the repo goes private instead. In practice:

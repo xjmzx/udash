@@ -51,12 +51,12 @@ git tag v0.1.1 && git push origin main v0.1.1
 ```
 
 It can also be run by hand from the Actions tab, naming an existing tag. The
-Linux job creates the release and owns its notes; the macOS job appends its
-`.dmg` to it. There is no Windows job — whether Windows is wanted is still
-open. A local Windows build works (`npm run tauri build -- --bundles nsis`);
-it needs CMake on `PATH`, because rustls's default crypto backend
-(`aws-lc-sys`) builds with it there, and `AWS_LC_SYS_PREBUILT_NASM=1` saves
-installing NASM as well. The `.dmg` is unsigned and un-notarised, like the rest of the suite, so
+Linux job creates the release and owns its notes; the macOS and Windows jobs
+append their `.dmg` and `_x64-setup.exe` to it. A local Windows build
+(`npm run tauri build -- --bundles nsis`) needs CMake on `PATH`, because
+rustls's default crypto backend (`aws-lc-sys`) builds with it there, and
+`AWS_LC_SYS_PREBUILT_NASM=1` saves installing NASM as well; the release job
+sets the same. The `.dmg` is unsigned and un-notarised, like the rest of the suite, so
 Gatekeeper refuses its first launch until the app is opened from the context
 menu or cleared with `xattr -dr com.apple.quarantine /Applications/udash.app`.
 
