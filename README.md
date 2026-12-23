@@ -13,10 +13,15 @@ shell, the data back end, and pong's dashboard layout — clock view and the
 4-week calendar view (toggle at the top right), a calendars page (toggle at
 the top left), both themes. Packaging and releases come next.
 
-The calendars page lists what `calendars.json` holds, one 2×2 tile group
-each: a swatch in the colour its event chips use, numbered as
-`--delete-calendar` numbers them, the name, and the next event or the feed's
-error. **TINT n** marks a calendar that tints days (n is its place in
+The calendars page gives each calendar in `calendars.json` a column. The top
+tile has a swatch in the colour its event chips use, numbered as
+`--delete-calendar` numbers them, the name, and a note if the feed failed.
+Below it are the calendar's days with events, from today to six days ahead,
+stacked without gaps and each named on its tile. A calendar with none says
+NOTHING AHEAD, with the date of its next event if it has one. Past seven
+calendars, click the header bar for the next page.
+
+**TINT n** marks a calendar that tints days (n is its place in
 `wash_priority`); **SHARED** marks two calendars with the same colour, whose
 chips cannot be told apart. udash holds at most 20 calendars;
 `--add-calendar` refuses a 21st.

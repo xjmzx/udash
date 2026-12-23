@@ -369,9 +369,9 @@ pub fn mask_url(url: &str) -> String {
     format!("{host} · {}-character address", url.chars().count())
 }
 
-/// The most calendars `--add-calendar` will add. The calendars page lays
-/// one out per 2×2 tile group, and the lattice holds 28 of those; 20 leaves
-/// room for a hand-edited file to run over without the page overflowing.
+/// The most calendars `--add-calendar` will add. The calendars page shows
+/// seven at a time, a column each, so 20 is three pages; a hand-edited file
+/// that runs over only adds pages.
 pub const MAX_CALENDARS: usize = 20;
 
 /// Insert one calendar into a parsed `calendars.json`, leaving every other

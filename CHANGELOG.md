@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **The calendars page shows the week.** Each calendar is a column of its
+  days with events, today to six days ahead, stacked without gaps and each
+  named on its tile, with every event rather than only the next one. A
+  calendar with none says NOTHING AHEAD, and when its next event is. Seven
+  calendars fit; with more, clicking the header bar turns the page.
+
 ## 0.7.0 — 2026-12-08
 
 - **A calendars page.** A new toggle at the top left, the view toggle's

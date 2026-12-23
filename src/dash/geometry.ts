@@ -182,19 +182,16 @@ export const VIEW_BTN_CY = DOW_Y + DOW_H / 2;
  *  free on this side too. */
 export const LIST_BTN_CX = Math.round(LAT_X / 2);
 
-/** The calendars page: one calendar per 2×2 group, the calendar view's day
- *  cell, in reading order — seven across, four down. 28 slots for at most
- *  MAX_CALENDARS (20) added through the CLI; a hand-edited file past 28
- *  ends in a "+N" slot rather than running off the lattice. */
-export const CAL_SLOT_COLS = DATE_COLS.length; // 7
-export const CAL_SLOT_ROWS = DATE_ROWS.length; // 4
-export const CAL_SLOTS = CAL_SLOT_COLS * CAL_SLOT_ROWS; // 28
+/** The calendars page: a column per calendar, the width of a day cell. The
+ *  first tile row names the calendar; the seven under it hold its days with
+ *  events, stacked from the top, so a full week fills the lattice's eight
+ *  rows exactly. Calendars past the seventh go on further pages. */
+export const AGENDA_COLS = DATE_COLS.length; // 7
+export const AGENDA_DAYS = LAT_ROWS - 1; // 7
 
-/** The top-left tile of slot `i`'s group. */
-export function calSlot(i: number): Rect {
-  const col = (i % CAL_SLOT_COLS) * GROUP_COLS;
-  const row = Math.floor(i / CAL_SLOT_COLS) * 2;
-  return latRect(col, row, GROUP_COLS, 2);
+/** Column `col`'s tile in row `row`; row 0 is the header. */
+export function agendaCell(col: number, row: number): Rect {
+  return latRect(col * GROUP_COLS, row, GROUP_COLS, 1);
 }
 
 /** The date block sits the same distance from its cell's top and right

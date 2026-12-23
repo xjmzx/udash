@@ -72,6 +72,12 @@ export function mockSnapshot(now = new Date()): Snapshot {
   for (const [off, name, color, summary, time] of events) {
     (by_date[day(off)] ??= []).push({ color, name, summary, time });
   }
+  // each calendar's next event is on its day too, as the backend has it
+  for (const [name, color, ahead, time, summary] of CALENDARS) {
+    if (ahead === null) continue;
+    const key = iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() + ahead));
+    (by_date[key] ??= []).push({ color, name, summary, time });
+  }
   for (const list of Object.values(by_date)) {
     list.sort((a, b) => Number(a.time !== null) - Number(b.time !== null) || (a.time ?? "").localeCompare(b.time ?? ""));
   }

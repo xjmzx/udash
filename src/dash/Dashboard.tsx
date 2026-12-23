@@ -3,12 +3,13 @@
 // drawing order. See docs/plan.md, step 3.
 
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { CalendarState, Snapshot, Tone } from "../lib/data";
+import type { CalendarState, DayEvent, Snapshot, Tone } from "../lib/data";
 import type { Identity } from "../lib/tauri";
 import {
   A,
+  AGENDA_COLS,
+  AGENDA_DAYS,
   BAND_ROWS,
-  CAL_SLOTS,
   CLIMATE_EDGES,
   SUN_COL,
   CLOCK_BAND_FADE,
@@ -45,9 +46,9 @@ import {
   VIEW_BTN_CX,
   VIEW_BTN_CY,
   VIEW_BTN_R,
+  agendaCell,
   bandRowCY,
   bandRowRect,
-  calSlot,
   dayWashAlpha,
   half,
   pastFgAlpha,
@@ -744,7 +745,7 @@ function ViewToggle({ pal, view, onToggle }: { pal: Palette; view: View; onToggl
 }
 
 // ---------------------------------------------------------------------------
-// Calendars page: which calendars are configured, and which colour is whose
+// Calendars page: each calendar's coming week, and which colour is whose
 
 /** The left margin's toggle, the view toggle's mirror: three swatch-and-line
  *  rows, a legend in miniature. Accent opens the calendars page; mauve, on
@@ -783,50 +784,68 @@ function ListToggle({ pal, view, onToggle }: { pal: Palette; view: View; onToggl
 }
 
 /** The calendars page's header: one bar the lattice's width where the
- *  weekday boxes sit, since the columns under it are not days. */
-function CalendarsHeader({ pal, count }: { pal: Palette; count: number }) {
+ *  weekday boxes sit, since the columns under it are not days. With more
+ *  calendars than columns it says which are showing, and a click turns to
+ *  the next page. */
+function CalendarsHeader({ pal, count, page, pages, onPage }: { pal: Palette; count: number; page: number; pages: number; onPage: () => void }) {
+  const style: CSSProperties = {
+    ...box({ x: LAT_X, y: DOW_Y, w: LAT_W, h: DOW_H }),
+    padding: 0,
+    border: 0,
+    background: rgba(pal.mauve, A.tileBg),
+    borderRadius: HL_RADIUS,
+    font: FONTS.clock(30),
+    lineHeight: `${DOW_H}px`,
+    color: rgba(pal.mauveFade),
+    textAlign: "center",
+    whiteSpace: "pre",
+  };
+  if (pages <= 1) return <div style={style}>{`CALENDARS  ${count}`}</div>;
+  const first = page * AGENDA_COLS + 1;
+  const last = Math.min(count, first + AGENDA_COLS - 1);
   return (
-    <div
-      style={{
-        ...box({ x: LAT_X, y: DOW_Y, w: LAT_W, h: DOW_H }),
-        background: rgba(pal.mauve, A.tileBg),
-        borderRadius: HL_RADIUS,
-        font: FONTS.clock(30),
-        lineHeight: `${DOW_H}px`,
-        color: rgba(pal.mauveFade),
-        textAlign: "center",
-        whiteSpace: "pre",
-      }}
-    >
-      {`CALENDARS  ${count}`}
-    </div>
+    <button aria-label="Show more calendars" onClick={onPage} style={{ ...style, cursor: "pointer" }}>
+      {`CALENDARS  ${first}–${last} OF ${count}`}
+      <span style={{ color: rgba(pal.accent) }}>{"  ›"}</span>
+    </button>
   );
 }
 
-/** When a calendar's next event is, short: "TODAY 10:00", "THU 18:30",
- *  "DEC 21" past the coming week. `start` is local RFC 3339, so its date
- *  part is read as written rather than through the browser's zone. */
-function whenLabel(next: NonNullable<CalendarState["calendars"][number]["next"]>, now: Date): string {
-  const [y, m, d] = next.start.slice(0, 10).split("-").map(Number);
-  const day = new Date(y, m - 1, d);
+/** A day, short: "TODAY", "TOMORROW", "THU", or "DEC 30" past the coming
+ *  week. */
+function dayLabel(day: Date, now: Date): string {
   const delta = dayNumber(day) - dayNumber(now);
-  const date =
-    delta === 0 ? "TODAY" : delta === 1 ? "TOMORROW" : delta < 7 ? DOW[day.getDay()] : `${MON[day.getMonth()]} ${pad2(d)}`;
-  return next.all_day || !next.time ? date : `${date} ${next.time}`;
+  if (delta === 0) return "TODAY";
+  if (delta === 1) return "TOMORROW";
+  return delta < 7 ? DOW[day.getDay()] : `${MON[day.getMonth()]} ${pad2(day.getDate())}`;
+}
+
+/** The local date in an RFC 3339 `start`, read as written rather than
+ *  through the browser's zone. */
+function startDay(start: string): Date {
+  const [y, m, d] = start.slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d);
 }
 
 const rgbKey = (c: Rgb) => c.join(",");
 
-/** One calendar per 2×2 group. Top left, a solid swatch of the colour its
- *  event chips are drawn in, numbered as `--delete-calendar` numbers them.
- *  Top right, its marks: TINT n when it tints days (n its place in
- *  wash_priority), SHARED when another calendar has the same colour — the
- *  chips cannot tell those two apart, which is the thing this page is for.
- *  Below, the name and the next event, or the feed's error. */
-function CalendarsPage({ cal, pal, now }: { cal: CalendarState; pal: Palette; now: Date }) {
+const AGENDA_SWATCH_W = 48;
+/** Added to the day wash, so a dark calendar's event still stands out from
+ *  the empty tiles around it. */
+const AGENDA_BOOST = 45;
+
+/** A column per calendar: its days with events in the coming week, soonest
+ *  at the top and no gaps, so at most seven tiles. Each tile names its own
+ *  day, since a row is not one day across the page. A calendar with none
+ *  says NOTHING AHEAD, and when its next event is if there is one later.
+ *  The header row has a solid swatch of the colour the calendar's event
+ *  chips are drawn in, numbered as `--delete-calendar` numbers them, then
+ *  the name and its marks: TINT n when it tints days (n its place in
+ *  wash_priority), SHARED when another calendar has the same colour, which
+ *  the chips cannot tell apart; or the feed's error. */
+function CalendarsPage({ cal, pal, now, page }: { cal: CalendarState; pal: Palette; now: Date; page: number }) {
   const list = cal.calendars;
   const numFont = FONTS.clock(30);
-  const numBox = fontBox(numFont);
   const nameFont = FONTS.event(24);
   const nameH = fontBox(nameFont).height;
   const smallFont = FONTS.event(18);
@@ -841,9 +860,7 @@ function CalendarsPage({ cal, pal, now }: { cal: CalendarState; pal: Palette; no
     return (
       <div
         style={{
-          ...box(calSlot(0)),
-          width: LAT_W,
-          height: GROUP_H,
+          ...box({ x: LAT_X, y: LAT_Y, w: LAT_W, h: GROUP_H }),
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -857,108 +874,115 @@ function CalendarsPage({ cal, pal, now }: { cal: CalendarState; pal: Palette; no
     );
   }
 
-  const overflow = list.length > CAL_SLOTS;
-  const shown = overflow ? list.slice(0, CAL_SLOTS - 1) : list;
-  const line = (text: string, font: string, h: number, color: string): ReactNode => (
-    <div style={{ font, lineHeight: `${h}px`, color, whiteSpace: "pre", overflow: "hidden", textOverflow: "ellipsis" }}>
-      {text}
+  const line = (key: string, children: ReactNode, font: string, h: number, color: Rgb): ReactNode => (
+    <div key={key} style={{ font, lineHeight: `${h}px`, color: rgba(color), whiteSpace: "pre", overflow: "hidden", textOverflow: "ellipsis" }}>
+      {children}
     </div>
   );
+  const tile = (r: Rect, wash: Rgb, alpha: number): CSSProperties => ({
+    ...box(r),
+    boxSizing: "border-box",
+    background: rgba(wash, alpha),
+    border: `1px solid ${rgba(pal.net)}`,
+    borderRadius: HL_RADIUS,
+    overflow: "hidden",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "center",
+    padding: `0 ${DATE_INSET}px`,
+  });
+
+  const days = Array.from({ length: AGENDA_DAYS }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + i));
+  const shown = list.slice(page * AGENDA_COLS, (page + 1) * AGENDA_COLS);
+
+  /** The day, then its events. One event has its time beside the day and
+   *  its title on up to two lines; several take a line each, the last line
+   *  counting any left over. */
+  const dayTile = (d: Date, evs: DayEvent[], textW: number): ReactNode[] => {
+    const title = (e: DayEvent) => (e.summary || e.name).toUpperCase();
+    const label = dayLabel(d, now);
+    if (evs.length === 1) {
+      const [e] = evs;
+      return [
+        line("day", e.time ? `${label} ${e.time}` : label, smallFont, smallH, pal.accent),
+        ...wrapLines(nameFont, title(e), textW).map((l, i) => line(`l${i}`, l, nameFont, nameH, pal.text)),
+      ];
+    }
+    const max = Math.floor((MINI - 2) / smallH) - 1; // the day has a line
+    const fit = evs.length > max ? max - 1 : evs.length;
+    const rows = evs.slice(0, fit).map((e, i) =>
+      line(`e${i}`, e.time ? `${e.time} ${title(e)}` : title(e), smallFont, smallH, pal.text),
+    );
+    if (evs.length > fit) rows.push(line("more", `+${evs.length - fit}`, smallFont, smallH, pal.text));
+    return [line("day", label, smallFont, smallH, pal.accent), ...rows];
+  };
 
   return (
     <>
-      {shown.map((c, i) => {
-        const g = calSlot(i);
+      {Array.from({ length: AGENDA_COLS }, (_, col) => {
+        const c = shown[col];
+        const head = agendaCell(col, 0);
+        if (!c) {
+          return Array.from({ length: AGENDA_DAYS + 1 }, (_, row) => (
+            <div key={`blank-${col}-${row}`} style={tile(agendaCell(col, row), pal.mauve, A.tileFaint)} />
+          ));
+        }
+        const index = page * AGENDA_COLS + col;
         const color = colorOf(c.color);
         const tint = cal.wash_priority.findIndex((w) => w.trim() === c.name.trim());
         const shared = (counts.get(rgbKey(color)) ?? 0) > 1;
-        const marks: [string, Rgb][] = [];
-        if (tint >= 0) marks.push([`TINT ${tint + 1}`, color]);
-        if (shared) marks.push(["SHARED", pal.alert]);
-        const detail: ReactNode[] = [];
-        if (c.error) {
-          detail.push(line("FEED FAILED", smallFont, smallH, rgba(pal.alert)));
-          detail.push(line(c.error, smallFont, smallH, rgba(pal.mauveFade)));
-        } else if (c.next) {
-          detail.push(line(whenLabel(c.next, now), smallFont, smallH, rgba(pal.accent)));
-          detail.push(line(c.next.summary.toUpperCase(), smallFont, smallH, rgba(pal.mauveFade)));
-        } else {
-          detail.push(line(cal.status === "starting" ? "LOADING…" : "NOTHING AHEAD", smallFont, smallH, rgba(pal.mauveFade)));
-        }
+        const busy = days
+          .map((d, delta) => ({ d, delta, evs: (cal.by_date[isoDate(d)] ?? []).filter((e) => e.name === c.name) }))
+          .filter((b) => b.evs.length > 0);
+        // a feed that failed or has not arrived is not known to be empty
+        const nothing = !busy.length && !c.error && cal.status !== "starting";
         return (
-          <div key={`cal-${i}`}>
-            <div style={{ ...box(g), background: rgba(color, A.cardTint), borderRadius: HL_RADIUS }} />
-            <div
-              style={{
-                ...box({ x: g.x, y: g.y, w: MINI, h: MINI }),
-                background: rgba(color),
-                borderRadius: HL_RADIUS,
-                font: numFont,
-                lineHeight: `${numBox.height}px`,
-                color: rgba([0, 0, 0], A.chip),
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              {pad2(i + 1)}
+          <div key={`cal-${index}`}>
+            <div style={{ ...tile(head, color, A.cardTint), paddingLeft: AGENDA_SWATCH_W + DATE_INSET }}>
+              <div
+                style={{
+                  ...box({ x: 0, y: 0, w: AGENDA_SWATCH_W, h: MINI }),
+                  background: rgba(color),
+                  font: numFont,
+                  color: rgba([0, 0, 0], A.chip),
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                {pad2(index + 1)}
+              </div>
+              {line("name", c.name.toUpperCase(), nameFont, nameH, pal.text)}
+              {(tint >= 0 || shared) &&
+                line(
+                  "marks",
+                  <>
+                    {tint >= 0 && `TINT ${tint + 1}  `}
+                    {shared && <span style={{ color: rgba(pal.alert) }}>SHARED</span>}
+                  </>,
+                  smallFont,
+                  smallH,
+                  pal.mauveFade,
+                )}
+              {c.error
+                ? line("error", "FEED FAILED", smallFont, smallH, pal.alert)
+                : cal.status === "starting" && line("loading", "LOADING…", smallFont, smallH, pal.mauveFade)}
             </div>
-            <div
-              style={{
-                ...box({ x: g.x + PITCH, y: g.y + DATE_INSET, w: MINI - DATE_INSET, h: MINI - DATE_INSET }),
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "flex-end",
-                gap: CHIP.eventGap,
-              }}
-            >
-              {marks.map(([text, bg]) => (
-                <span
-                  key={text}
-                  style={{
-                    padding: `4px ${CHIP.padX - 3}px`,
-                    background: rgba(bg, A.chip),
-                    borderRadius: CHIP.radius,
-                    font: smallFont,
-                    lineHeight: `${smallH}px`,
-                    color: rgba([0, 0, 0], A.chip),
-                    whiteSpace: "pre",
-                  }}
-                >
-                  {text}
-                </span>
-              ))}
-            </div>
-            <div
-              style={{
-                ...box({ x: g.x + DATE_INSET, y: g.y + PITCH, w: g.w - 2 * DATE_INSET, h: MINI }),
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "center",
-              }}
-            >
-              {line(c.name.toUpperCase(), nameFont, nameH, rgba(pal.text))}
-              {detail}
-            </div>
+            {days.map((_, row) => {
+              const cell = agendaCell(col, row + 1);
+              const b = busy[row];
+              // an empty tile is bare, so the colour marks the events
+              return (
+                <div key={`d-${row}`} style={b ? tile(cell, color, dayWashAlpha(b.delta) + AGENDA_BOOST) : tile(cell, pal.mauve, A.tileFaint)}>
+                  {b && dayTile(b.d, b.evs, cell.w - 2 * DATE_INSET - 2)}
+                  {nothing && row === 0 && line("nothing", "NOTHING AHEAD", smallFont, smallH, pal.mauveFade)}
+                  {nothing && row === 0 && c.next && line("next", `NEXT ${dayLabel(startDay(c.next.start), now)}`, smallFont, smallH, pal.accent)}
+                </div>
+              );
+            })}
           </div>
         );
       })}
-      {overflow && (
-        <div
-          style={{
-            ...box(calSlot(CAL_SLOTS - 1)),
-            background: rgba(pal.muted, A.cardTint),
-            borderRadius: HL_RADIUS,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            font: numFont,
-            color: rgba(pal.mauveFade),
-          }}
-        >
-          {`+${list.length - shown.length}`}
-        </div>
-      )}
     </>
   );
 }
@@ -1049,6 +1073,7 @@ function useNow(): Date {
 
 export default function Dashboard({ snap, pal, ident }: { snap: Snapshot | null; pal: Palette; ident: Identity | null }) {
   const [view, setView] = useState<View>("clock");
+  const [calPage, setCalPage] = useState(0);
   const now = useNow();
   // fonts can arrive after first paint; re-measure once they are ready
   const [, setFontsReady] = useState(0);
@@ -1058,14 +1083,22 @@ export default function Dashboard({ snap, pal, ident }: { snap: Snapshot | null;
   const washPriority = useMemo(() => snap?.calendar.wash_priority ?? [], [snap]);
   const clockView = view === "clock";
   const listView = view === "calendars";
+  const calCount = snap?.calendar.calendars.length ?? 0;
+  const calPages = Math.ceil(calCount / AGENDA_COLS);
+  // calendars can be removed while the last page is showing
+  const page = Math.min(calPage, Math.max(0, calPages - 1));
+  // the calendars page draws its own tiles, two columns wide
+  const ownTiles = listView && calCount > 0;
 
   return (
     <Stage bg={pal.bg}>
-      <Lattice
-        pal={pal}
-        skipRows={clockView ? CLOCK_SKIP_ROWS : undefined}
-        fadeRows={clockView ? CLOCK_BAND_FADE_ROWS : undefined}
-      />
+      {!ownTiles && (
+        <Lattice
+          pal={pal}
+          skipRows={clockView ? CLOCK_SKIP_ROWS : undefined}
+          fadeRows={clockView ? CLOCK_BAND_FADE_ROWS : undefined}
+        />
+      )}
       {clockView && <GroupOutlines pal={pal} />}
       {clockView && <CardTints pal={pal} />}
       {clockView && <PaletteCard />}
@@ -1073,8 +1106,12 @@ export default function Dashboard({ snap, pal, ident }: { snap: Snapshot | null;
       {clockView && <Clock pal={pal} now={now} />}
       {clockView && snap && <Cards snap={snap} pal={pal} />}
       {!listView && snap && <WeekStrip cal={snap.calendar} pal={pal} view={view} washPriority={washPriority} now={now} />}
-      {listView && snap && <CalendarsPage cal={snap.calendar} pal={pal} now={now} />}
-      {listView ? <CalendarsHeader pal={pal} count={snap?.calendar.calendars.length ?? 0} /> : <WeekHeader pal={pal} now={now} />}
+      {listView && snap && <CalendarsPage cal={snap.calendar} pal={pal} now={now} page={page} />}
+      {listView ? (
+        <CalendarsHeader pal={pal} count={calCount} page={page} pages={calPages} onPage={() => setCalPage((page + 1) % calPages)} />
+      ) : (
+        <WeekHeader pal={pal} now={now} />
+      )}
       <ListToggle pal={pal} view={view} onToggle={() => setView((v) => (v === "calendars" ? "clock" : "calendars"))} />
       <ViewToggle pal={pal} view={view} onToggle={() => setView((v) => (v === "calendar" ? "clock" : "calendar"))} />
       <Paddles pal={pal} now={now} />
