@@ -100,7 +100,7 @@ export function mockSnapshot(now = new Date()): Snapshot {
         { day: "SUN", hilo: "31/26" },
         { day: "MON", hilo: "31/26" },
       ],
-      moon: "🌔",
+      moon: 0.4,
       updated: now.toISOString(),
     },
     calendar: {
@@ -129,6 +129,17 @@ export function mockSnapshot(now = new Date()): Snapshot {
       net: [
         { caption: "NGNX", value: "UP", tone: "ok" },
         { caption: "TOR", value: "OFF", tone: "muted" },
+      ],
+    },
+    bitcoin: {
+      items: [
+        { label: "BTC", text: "$142,000", unit: null, up: null },
+        { label: "24H", text: "2.6%", unit: null, up: false },
+        { label: "FROM HIGH", text: "−61.8%", unit: null, up: null },
+        { label: "FEE", text: "3", unit: "SAT/VB", up: null },
+        { label: "DIFFICULTY", text: "−5.5%", unit: null, up: null },
+        { label: "ADJUSTS IN", text: "1,475", unit: "BLOCKS", up: null },
+        { label: "HASHRATE", text: "867", unit: "EH/S", up: null },
       ],
     },
   };

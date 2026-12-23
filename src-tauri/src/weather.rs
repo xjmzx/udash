@@ -283,8 +283,8 @@ pub struct WeatherState {
     /// Primary city's sunrise and sunset, local "HH:MM".
     pub sun: Option<(String, String)>,
     pub forecast: Vec<ForecastDay>,
-    /// Moon phase emoji, computed locally.
-    pub moon: String,
+    /// Moon phase, 0 new through 0.5 full to 1, computed locally.
+    pub moon: f64,
     pub updated: Option<DateTime<Utc>>,
 }
 
@@ -309,7 +309,7 @@ impl WeatherState {
                 .collect(),
             sun: None,
             forecast: Vec::new(),
-            moon: moon_glyph(Utc::now()).to_string(),
+            moon: moon_phase(Utc::now()),
             updated: None,
         }
     }
@@ -318,16 +318,14 @@ impl WeatherState {
 // ---------------------------------------------------------------------------
 // Formatting (pure, tested)
 
-const MOON_GLYPHS: [&str; 8] = ["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"];
 const MOON_SYNODIC_DAYS: f64 = 29.530588853;
 
-/// Moon phase from the mean synodic month since a known new moon
+/// Moon phase, 0 to 1, from the mean synodic month since a known new moon
 /// (2000-01-06 18:14 UTC). Survives a network outage.
-pub fn moon_glyph(now: DateTime<Utc>) -> &'static str {
+pub fn moon_phase(now: DateTime<Utc>) -> f64 {
     let epoch = DateTime::parse_from_rfc3339("2000-01-06T18:14:00Z").unwrap();
     let days = (now - epoch.with_timezone(&Utc)).num_milliseconds() as f64 / 86_400_000.0;
-    let frac = days.rem_euclid(MOON_SYNODIC_DAYS) / MOON_SYNODIC_DAYS;
-    MOON_GLYPHS[((frac * 8.0 + 0.5) as usize) % 8]
+    days.rem_euclid(MOON_SYNODIC_DAYS) / MOON_SYNODIC_DAYS
 }
 
 fn fmt_temp(v: Option<&Value>) -> String {
@@ -473,7 +471,7 @@ fn apply(
         aqi,
         sun,
         forecast: fc,
-        moon: moon_glyph(now).to_string(),
+        moon: moon_phase(now),
         updated: if forecast.is_some() || air.is_some() { Some(now) } else { prev.updated },
     }
 }
@@ -690,8 +688,8 @@ mod tests {
     #[test]
     fn moon_phases() {
         let at = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc);
-        assert_eq!(moon_glyph(at("2000-01-06T18:14:00Z")), "🌑");
-        assert_eq!(moon_glyph(at("2000-01-21T12:00:00Z")), "🌕");
+        assert_eq!(moon_phase(at("2000-01-06T18:14:00Z")), 0.0);
+        assert!((moon_phase(at("2000-01-21T12:00:00Z")) - 0.5).abs() < 0.01);
     }
 
     #[test]

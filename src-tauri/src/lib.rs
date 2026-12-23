@@ -1,3 +1,4 @@
+mod bitcoin;
 mod calendar;
 mod cities;
 mod config;
@@ -21,6 +22,7 @@ struct Snapshot {
     weather: weather::WeatherState,
     calendar: calendar::CalendarState,
     services: services::ServicesState,
+    bitcoin: bitcoin::BitcoinState,
 }
 
 type Shared = Arc<Mutex<Snapshot>>;
@@ -31,7 +33,7 @@ fn theme(state: tauri::State<Theme>) -> &'static str {
 }
 
 /// The current state, for a window that has just opened. Updates after
-/// that arrive as `weather`, `calendar` and `services` events.
+/// that arrive as `weather`, `calendar`, `services` and `bitcoin` events.
 #[tauri::command]
 fn snapshot(state: tauri::State<Shared>) -> Snapshot {
     state.lock().unwrap().clone()
@@ -280,6 +282,7 @@ pub fn check() {
     config::init();
     weather::ensure_config();
     calendar::ensure_config();
+    bitcoin::ensure_config();
     let weather_cfg = weather::load_config();
     let cal_file = calendar::load_config();
     let cal_cfgs = cal_file.calendars;
@@ -308,14 +311,19 @@ pub fn check() {
             weather,
             calendar: calendar::build(&fetched, now, &chrono::Local).with_wash(cal_file.wash_priority.clone()),
             services: services::fetch().await,
+            bitcoin: {
+                let mut t = bitcoin::Bitcoin::new(bitcoin::load_config().unwrap_or_default());
+                t.poll(&client).await;
+                t.state()
+            },
         }
     });
     println!("{}", serde_json::to_string_pretty(&snap).unwrap());
 }
 
-/// Start the three polling loops. The weather and daemon configs are read
-/// once at startup, as pong did; calendars.json is re-read as it changes
-/// (see the calendar loop below).
+/// Start the four polling loops. The weather and daemon configs are read
+/// once at startup, as pong did; calendars.json and bitcoin.json are re-read as they change
+/// (see their loops below).
 fn start_timers(app: &AppHandle, shared: Shared, weather_cfg: weather::WeatherConfig, cal_file: calendar::CalFile) {
     let client = reqwest::Client::builder()
         .user_agent(concat!("udash/", env!("CARGO_PKG_VERSION")))
@@ -431,6 +439,35 @@ fn start_timers(app: &AppHandle, shared: Shared, weather_cfg: weather::WeatherCo
         });
     }
 
+    // bitcoin row: like the calendars, bitcoin.json is re-read when it changes
+    {
+        let (app, shared, client) = (app.clone(), shared.clone(), client.clone());
+        tauri::async_runtime::spawn(async move {
+            let mut stamp = bitcoin::config_stamp();
+            let mut row = bitcoin::Bitcoin::new(bitcoin::load_config().unwrap_or_default());
+            loop {
+                let current = bitcoin::config_stamp();
+                if current != stamp {
+                    stamp = current;
+                    // a half-finished edit keeps the last config that parsed
+                    if let Some(cfg) = bitcoin::load_config() {
+                        row = bitcoin::Bitcoin::new(cfg);
+                        eprintln!("[udash] bitcoin/config-reloaded");
+                    }
+                }
+                row.poll(&client).await;
+                // compared rather than sent every tick, so figures going
+                // stale are noticed as well as new ones arriving
+                let next = row.state();
+                if shared.lock().unwrap().bitcoin != next {
+                    shared.lock().unwrap().bitcoin = next.clone();
+                    let _ = app.emit("bitcoin", next);
+                }
+                tokio::time::sleep(bitcoin::TICK).await;
+            }
+        });
+    }
+
     // daemons
     {
         let (app, shared) = (app.clone(), shared);
@@ -451,6 +488,7 @@ pub fn run() {
     let theme_name = theme::resolve();
     weather::ensure_config();
     calendar::ensure_config();
+    bitcoin::ensure_config();
     let weather_cfg = weather::load_config();
     let cal_file = calendar::load_config();
     let ident = Identity {
@@ -463,6 +501,7 @@ pub fn run() {
         weather: weather::WeatherState::seeded(&weather_cfg),
         calendar: calendar::CalendarState::starting(&cal_file.calendars).with_wash(cal_file.wash_priority.clone()),
         services: services::ServicesState::starting(),
+        bitcoin: bitcoin::BitcoinState::default(),
     }));
 
     tauri::Builder::default()

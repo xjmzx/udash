@@ -7,6 +7,18 @@
   named on its tile, with every event rather than only the next one. A
   calendar with none says NOTHING AHEAD, and when its next event is. Seven
   calendars fit; with more, clicking the header bar turns the page.
+- **The clock is on the centre line.** The weekday header had pushed it 30px
+  below the middle of the window. The clock, palette and host cards moved up
+  by that much, and the empty row above them is 70px tall to make room.
+- **A bitcoin row.** The row above the clock shows seven figures, one under
+  each weekday: the price, its 24-hour change, the distance from the
+  all-time high, the fee rate, the next difficulty adjustment, the blocks
+  left until it, and the hashrate. They come from bitview.space every 10
+  minutes; `bitcoin.json` can name your own bitview server or turn it off.
+- **Flat symbols.** The moon is drawn in the page's own colour, at its real
+  phase rather than the nearest of eight emoji, and so are the up and down
+  arrows.
+- **A thin strip heads each bottom card**, in the space the clock left.
 
 ## 0.7.0 — 2026-12-08
 

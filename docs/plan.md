@@ -1,6 +1,7 @@
 # udash — plan
 
-**Status:** plan only — nothing built. Written 2026-10-24.
+**Status:** the dashboard is built and released (see the changelog). Written
+2026-10-24; what is left is under *Still open* and the ideas above it.
 
 **udash** replaces **pong** (`xjmzx/pong`, Python + pygame, v0.5.0) as a fresh
 repo and a separate app bundle. It was first called **ding**; renamed to
@@ -96,10 +97,11 @@ Rust core with GTK4 + SwiftUI shells (about twice the UI work).
 
 Noted 2026-12-04, before anything is built on it. Where udash wants a
 symbol — sun, moon, weather, and whatever follows — it should be a **flat
-glyph in the page's own face and colour**, not a colour emoji. The moon on
-the climate card is the one that exists today, and it is an emoji
-(`moon_glyph`, U+1F311…), so it renders as a small coloured picture in a
-card where everything else is one weight of one typeface.
+glyph in the page's own face and colour**, not a colour emoji. The moon was
+the emoji that prompted this. **Settled 2026-12-23: symbols are inline SVG**,
+in `src/dash/icons.tsx`: the moon, drawn at its real phase, and the bitcoin
+row's arrows. The clock face was checked and has none of the characters
+below, nor `▲` or `▼`.
 
 Candidates the user named, to draw from rather than to take as a spec:
 
@@ -108,26 +110,6 @@ Candidates the user named, to draw from rather than to take as a spec:
 | sun, day | `⚪️` `☼` `☉` `●` `☀︎` |
 | moon, stars, night | `◯` `◖` `◗` `✦` `★` |
 | temperature, conditions | `☀︎` `⛅︎` `❄︎` `❆` `❅` |
-
-Two things to settle before using any of them, both learned the hard way on
-this card already:
-
-- **Force text presentation.** A glyph with an emoji default — `☀` `⛅` `❄`
-  — needs the variation selector U+FE0E after it (that is what the `︎` in
-  `☀︎` is) or the platform draws the colour emoji anyway. `☉` `◖` `✦` `★`
-  have no emoji form and need nothing.
-- **Check the face carries it.** Google Sans Flex is a UI face; it will not
-  have `☉` or `❆`, and a missing glyph falls back silently to whatever the
-  system picks, which is how one symbol ends up in a different typeface
-  from the text beside it. Either confirm coverage, pick a face for symbols
-  deliberately, or draw them as SVG — the dashboard is absolutely
-  positioned divs, so a small inline SVG is no harder than a character and
-  is the only option that guarantees the weight matches.
-
-The phase is real information, so a flat moon needs the eight phases as
-shapes (`◯` `◖` `◗` and the filled/empty pair get four of them), not one
-generic moon. Whether that is worth it, or whether the phase belongs on the
-dashboard at all, is open.
 
 ## The paddles
 
@@ -303,7 +285,7 @@ Kept from the rebuild plan, for when the lock comes back.
   matter (restated 2026-12-03). The services card has no Windows backend,
   so its daemon rows read "unknown" there; give it one only if a Windows
   box ever runs the daemons.
-- **GitHub repo** — not created yet. **Public, as long as all private data
+- **GitHub repo** — public. **It stays public as long as all private data
   stays local** (decided 2026-10-24). If anything private ever has to be
   committed to the repo, the repo goes private instead. In practice:
   - Calendar URLs, cities, theme choice and every cache file live only in

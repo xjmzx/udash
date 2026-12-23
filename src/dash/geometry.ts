@@ -79,12 +79,28 @@ const clockC = Math.floor((LAT_COLS - CLOCK_COLS) / 2); // 3
 const clockR = Math.floor((LAT_ROWS - CLOCK_ROWS) / 2); // 3
 const clockBandRows = Array.from({ length: CLOCK_ROWS }, (_, i) => clockR + i);
 
-/** The row above that hole, at half opacity, so the lattice steps down into
+/** How far the clock band sits above its own tile rows, which puts the
+ *  clock on the canvas's centre line: the weekday header pushes the lattice,
+ *  and the band in the middle of it, that much below centre. */
+export const CLOCK_LIFT = LAT_Y + LAT_H / 2 - LOGICAL_H / 2; // 30
+
+/** The row above the band gives up that height, so the gap between the two
+ *  stays GAP. The gap under the band grows by it instead. */
+export const CLOCK_STRIP_H = MINI - CLOCK_LIFT; // 70
+
+/** That row is also at half opacity, so the lattice steps down into
  *  the gap rather than ending on a hard edge. There is no matching row
  *  below: the bottom band starts in the row under the clock now. */
 export const CLOCK_BAND_FADE_ROWS: readonly number[] = [clockR - 1];
 /** How far down: both the wash and the hairline, so the whole tile fades. */
 export const CLOCK_BAND_FADE = 0.5;
+
+/** The bitcoin row fills that row when there are figures: seven tiles, each
+ *  under a weekday column. */
+const FIGURES_ROW = clockR - 1;
+export function figureRect(col: number): Rect {
+  return { ...latRect(col * GROUP_COLS, FIGURES_ROW, GROUP_COLS, 1), h: CLOCK_STRIP_H };
+}
 
 /** The bottom band is the three bottom tile rows, so each card row owns a
  *  whole tile row rather than a third of two. */
@@ -104,10 +120,15 @@ export const CLOCK_SKIP_ROWS: readonly number[] = [
   ...Array.from({ length: BAND_ROWS }, (_, i) => BAND + i),
 ];
 
+/** The same with the bitcoin row showing, which draws its own tiles. */
+export const CLOCK_FIGURES_SKIP_ROWS: readonly number[] = [...CLOCK_SKIP_ROWS, FIGURES_ROW];
+
+const lifted = (r: Rect): Rect => ({ ...r, y: r.y - CLOCK_LIFT });
+
 export const RECTS = {
-  clock: latRect(clockC, clockR, CLOCK_COLS, CLOCK_ROWS),
-  identity: latRect(0, clockR, GRP, 2), // palette card
-  hostcard: latRect(LAT_COLS - GRP, clockR, GRP, 2),
+  clock: lifted(latRect(clockC, clockR, CLOCK_COLS, CLOCK_ROWS)),
+  identity: lifted(latRect(0, clockR, GRP, 2)), // palette card
+  hostcard: lifted(latRect(LAT_COLS - GRP, clockR, GRP, 2)),
   climate: latRect(0, BAND, HALF, BAND_ROWS),
   services: latRect(HALF, BAND, HALF, BAND_ROWS),
 };
@@ -117,6 +138,14 @@ export const RECTS = {
  *  of the card's height. */
 export function bandRowCY(i: number): number {
   return i * PITCH + MINI / 2;
+}
+
+/** A thin strip heading each of the bottom band's cards, in the space the
+ *  lifted clock band leaves above them: GAP clear on both sides, like every
+ *  other row, which leaves it 10px. */
+export function bandHeadRect(r: Rect): Rect {
+  const h = GAP + CLOCK_LIFT - 2 * GAP;
+  return { x: r.x, y: r.y - GAP - h, w: r.w, h };
 }
 
 /** A card's nth row as a rectangle: the card's full width, one tile high,

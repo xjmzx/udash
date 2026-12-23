@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { inTauri } from "./tauri";
 import { mockSnapshot } from "../dev/mock";
 
-// Mirrors the Rust types in src-tauri/src/{weather,calendar,services}.rs.
+// Mirrors the Rust types in src-tauri/src/{weather,calendar,services,bitcoin}.rs.
 
 export type Rgb = [number, number, number];
 
@@ -18,7 +18,8 @@ export interface WeatherState {
    *  card went to a per-city high and low; it still arrives, so a forecast
    *  view can have it without a backend change. */
   forecast: { day: string; hilo: string }[];
-  moon: string;
+  /** Moon phase: 0 new, through 0.5 full, to 1. */
+  moon: number;
   updated: string | null;
 }
 
@@ -56,10 +57,26 @@ export interface ServicesState {
   net: { caption: string; value: string; tone: Tone }[];
 }
 
+export interface BitcoinItem {
+  label: string;
+  /** "—" when the server did not say. */
+  text: string;
+  unit: string | null;
+  /** A change's direction, drawn as an arrow; null for anything that is not one. */
+  up: boolean | null;
+}
+
+export interface BitcoinState {
+  /** All seven, or none when bitcoin.json turns the row off or nothing has
+   *  arrived. */
+  items: BitcoinItem[];
+}
+
 export interface Snapshot {
   weather: WeatherState;
   calendar: CalendarState;
   services: ServicesState;
+  bitcoin: BitcoinState;
 }
 
 /** The live dashboard data: the current snapshot, then each update. */
@@ -77,7 +94,7 @@ export function useSnapshot(): Snapshot | null {
       );
 
     // Listen first, then fetch the snapshot, so no update falls between.
-    Promise.all([on("weather"), on("calendar"), on("services")])
+    Promise.all([on("weather"), on("calendar"), on("services"), on("bitcoin")])
       .then(() => invoke<Snapshot>("snapshot"))
       .then((s) => alive && setSnap(s));
 

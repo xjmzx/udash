@@ -3,7 +3,7 @@
 // drawing order. See docs/plan.md, step 3.
 
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { CalendarState, DayEvent, Snapshot, Tone } from "../lib/data";
+import type { BitcoinItem, CalendarState, DayEvent, Snapshot, Tone } from "../lib/data";
 import type { Identity } from "../lib/tauri";
 import {
   A,
@@ -14,7 +14,9 @@ import {
   SUN_COL,
   CLOCK_BAND_FADE,
   CLOCK_BAND_FADE_ROWS,
+  CLOCK_FIGURES_SKIP_ROWS,
   CLOCK_SKIP_ROWS,
+  CLOCK_STRIP_H,
   DATE_COLS,
   DATE_INSET,
   DATE_ROWS,
@@ -47,13 +49,16 @@ import {
   VIEW_BTN_CY,
   VIEW_BTN_R,
   agendaCell,
+  bandHeadRect,
   bandRowCY,
   bandRowRect,
   dayWashAlpha,
+  figureRect,
   half,
   pastFgAlpha,
   type Rect,
 } from "./geometry";
+import { Arrow, Moon } from "./icons";
 import { rgba, type Palette, type Rgb } from "./palette";
 import { FONTS, fontBox, textWidth, wrapLines } from "./text";
 
@@ -120,7 +125,7 @@ const Lattice = memo(function Lattice({
           key={`${c}-${r}`}
           data-tile={`${c},${r}`}
           style={{
-            ...box({ x: LAT_X + c * PITCH, y: LAT_Y + r * PITCH, w: MINI, h: MINI }),
+            ...box({ x: LAT_X + c * PITCH, y: LAT_Y + r * PITCH, w: MINI, h: faded ? CLOCK_STRIP_H : MINI }),
             boxSizing: "border-box",
             background: rgba(pal.mauve, A.tileFaint),
             border: `1px solid ${rgba(pal.net)}`,
@@ -167,6 +172,13 @@ function CardTints({ pal }: { pal: Palette }) {
   ];
   return (
     <>
+      {tints.map(([k, c]) => (
+        <div
+          key={`${k}-head`}
+          data-band-head={k}
+          style={{ ...box(bandHeadRect(RECTS[k])), background: rgba(c, A.paddle), borderRadius: HL_RADIUS }}
+        />
+      ))}
       {tints.map(([k, c]) =>
         Array.from({ length: BAND_ROWS }, (_, i) => (
           <div
@@ -294,6 +306,7 @@ function fitted(font: string, text: string, maxW: number): string {
  *  size went up and the small ones went up furthest: the gap between a
  *  figure and its unit was set when a row was two thirds of this height. */
 const BAND = { value: 44, label: 32, unit: 24 };
+const MOON_SIZE = 36;
 
 /** A bottom-band card: label left in white, value right in its colour, each
  *  pair centred on its tile row (pong's _row_card). A card with fewer rows
@@ -383,12 +396,11 @@ function ClimateCard({ weather, pal, bands }: { weather: Snapshot["weather"]; pa
   const ub = fontBox(unitFont);
   const sb = fontBox(sunFont);
   const [rise, set] = weather.sun ?? ["--:--", "--:--"];
-  // the sky column: the primary city's two times and tonight's moon, one
-  // per row. Each time is named, so none of it reads as the city beside it
+  // the sky column: the primary city's two times, one per row, then
+  // tonight's moon on the third. Each time is named, so none of it reads as the city beside it
   const sky: { value: string; unit: string }[] = [
     { value: rise, unit: "RISE" },
     { value: set, unit: "SET" },
-    { value: weather.moon || "", unit: "" },
   ];
 
   return (
@@ -433,23 +445,28 @@ function ClimateCard({ weather, pal, bands }: { weather: Snapshot["weather"]; pa
         return (
           <div key={`sky-${i}`}>
             <span style={{ ...text, left: SUN_COL, top, font: sunFont, lineHeight: `${sb.height}px`, color: rgba(pal.mauveFade) }}>{s.value}</span>
-            {s.unit && (
-              <span
-                style={{
-                  ...text,
-                  left: SUN_COL + textWidth(sunFont, s.value) + LABEL_GAP,
-                  top: top + sb.ascent - ub.ascent,
-                  font: unitFont,
-                  lineHeight: `${ub.height}px`,
-                  color: rgba(pal.muted),
-                }}
-              >
-                {s.unit}
-              </span>
-            )}
+            <span
+              style={{
+                ...text,
+                left: SUN_COL + textWidth(sunFont, s.value) + LABEL_GAP,
+                top: top + sb.ascent - ub.ascent,
+                font: unitFont,
+                lineHeight: `${ub.height}px`,
+                color: rgba(pal.muted),
+              }}
+            >
+              {s.unit}
+            </span>
           </div>
         );
       })}
+      <Moon
+        phase={weather.moon}
+        size={MOON_SIZE}
+        lit={rgba(pal.mauve)}
+        dim={rgba(pal.mauve, A.cardTint)}
+        style={{ position: "absolute", left: SUN_COL, top: bandRowCY(2) - MOON_SIZE / 2 }}
+      />
     </div>
   );
 }
@@ -479,6 +496,45 @@ function Cards({ snap, pal }: { snap: Snapshot; pal: Palette }) {
     <>
       <ClimateCard weather={weather} pal={pal} bands={bands} />
       <ServicesCard services={services} pal={pal} />
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Bitcoin row
+
+/** Seven figures above the clock, one under each weekday: a small label
+ *  over the value. */
+function BitcoinRow({ items, pal }: { items: BitcoinItem[]; pal: Palette }) {
+  return (
+    <>
+      {items.map((it, i) => (
+        <div
+          key={it.label}
+          data-figure={it.label}
+          style={{
+            ...box(figureRect(i)),
+            boxSizing: "border-box",
+            background: rgba(pal.mauve, A.tileBg),
+            border: `1px solid ${rgba(pal.net)}`,
+            borderRadius: HL_RADIUS,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            whiteSpace: "pre",
+          }}
+        >
+          <span style={{ font: FONTS.clock(16), lineHeight: "20px", color: rgba(pal.mauveFade) }}>{it.label}</span>
+          <span style={{ font: FONTS.clock(30), lineHeight: "34px", display: "flex", alignItems: "center", color: rgba(it.up === null ? pal.text : it.up ? pal.ok : pal.alert) }}>
+            {it.up !== null && <span style={{ display: "flex", marginRight: 6 }}><Arrow up={it.up} size={18} /></span>}
+            <span>
+              {it.text}
+              {it.unit && <span style={{ font: FONTS.clock(16), color: rgba(pal.muted) }}>{` ${it.unit}`}</span>}
+            </span>
+          </span>
+        </div>
+      ))}
     </>
   );
 }
@@ -1089,13 +1145,14 @@ export default function Dashboard({ snap, pal, ident }: { snap: Snapshot | null;
   const page = Math.min(calPage, Math.max(0, calPages - 1));
   // the calendars page draws its own tiles, two columns wide
   const ownTiles = listView && calCount > 0;
+  const figures = snap?.bitcoin.items ?? [];
 
   return (
     <Stage bg={pal.bg}>
       {!ownTiles && (
         <Lattice
           pal={pal}
-          skipRows={clockView ? CLOCK_SKIP_ROWS : undefined}
+          skipRows={clockView ? (figures.length ? CLOCK_FIGURES_SKIP_ROWS : CLOCK_SKIP_ROWS) : undefined}
           fadeRows={clockView ? CLOCK_BAND_FADE_ROWS : undefined}
         />
       )}
@@ -1105,6 +1162,7 @@ export default function Dashboard({ snap, pal, ident }: { snap: Snapshot | null;
       {clockView && <HostCard pal={pal} ident={ident} />}
       {clockView && <Clock pal={pal} now={now} />}
       {clockView && snap && <Cards snap={snap} pal={pal} />}
+      {clockView && figures.length > 0 && <BitcoinRow items={figures} pal={pal} />}
       {!listView && snap && <WeekStrip cal={snap.calendar} pal={pal} view={view} washPriority={washPriority} now={now} />}
       {listView && snap && <CalendarsPage cal={snap.calendar} pal={pal} now={now} page={page} />}
       {listView ? (

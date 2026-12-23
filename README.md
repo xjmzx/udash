@@ -87,6 +87,23 @@ Everything private stays in those folders and never in this repo: calendar
 URLs (treat them as passwords), cities, the theme choice and every cache
 file. The daemon checks probe `localhost` only.
 
+### Bitcoin row (`bitcoin.json`)
+
+```json
+{ "bitview": "https://bitview.space" }
+```
+
+The row above the clock shows bitcoin's price and 24-hour change, its
+distance from the all-time high, the fee rate, the next difficulty
+adjustment with the blocks left until it, and the hashrate. They come from
+[bitview](https://github.com/bitvieworg/bitview), which needs no key: the
+public server, or your own if you put its address here. An empty address
+turns the row off. An edit is picked up within a couple of seconds.
+
+The figures refresh every 10 minutes. If a fetch fails it is retried every
+two, and the last figures stay for up to six hours. The price is bitview's
+own estimate from the chain, not an exchange's.
+
 ### Theme (`theme.json`)
 
 ```json
