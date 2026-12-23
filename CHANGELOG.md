@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 — 2026-12-23
 
 - **The calendars page shows the week.** Each calendar is a column of its
   days with events, today to six days ahead, stacked without gaps and each
