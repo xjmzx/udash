@@ -73,9 +73,9 @@ export function latRect(c: number, r: number, cspan = 1, rspan = 1): Rect {
 // alone) and the services half two more — four outlines and four tints for
 // two subjects, and the odd 2-column card had to be the narrowest because
 // five cards do not divide fourteen.
-const CLOCK_COLS = 8; // 3 + 8 + 3 = 14, so the clock band centres exactly
+const CLOCK_COLS = 6; // 4 + 6 + 4 = 14, so the clock band centres exactly
 const CLOCK_ROWS = 2;
-const clockC = Math.floor((LAT_COLS - CLOCK_COLS) / 2); // 3
+const clockC = Math.floor((LAT_COLS - CLOCK_COLS) / 2); // 4
 const clockR = Math.floor((LAT_ROWS - CLOCK_ROWS) / 2); // 3
 const clockBandRows = Array.from({ length: CLOCK_ROWS }, (_, i) => clockR + i);
 
@@ -106,12 +106,12 @@ export function figureRect(col: number): Rect {
  *  whole tile row rather than a third of two. */
 export const BAND_ROWS = 3;
 const BAND = LAT_ROWS - BAND_ROWS; // rows 5-7
-const GRP = 3; // columns per clock-band card
+const GRP = 4; // columns per clock-band card
 const HALF = LAT_COLS / 2; // 7
 
 /** Rows the clock view draws no mini-tiles in. The clock band, because the
  *  time, the palette card and the host card fill it and the tiles behind
- *  show through as dead texture — the palette card's six solid swatches are
+ *  show through as dead texture — the palette card's eight solid swatches are
  *  the only tiles left there. And the bottom band, because each card draws
  *  its own tile-high rows instead, one per row of data. The calendar view
  *  keeps every row: there the tiles are day cells. */
@@ -232,6 +232,7 @@ export const A = {
   tileFaint: 25, // mini-tile wash
   tileBg: 38, // day-group wash baseline
   todayBoost: 51,
+  todaySolid: 105, // today's cell in the calendar: its wash and the tiles that showed through, as one tone
   tomorrowBoost: 26,
   past1Drop: 13,
   past2Drop: 26,
@@ -259,18 +260,21 @@ export function dayWashAlpha(deltaDays: number): number {
   return A.tileBg;
 }
 
-/** pong's palette card: both themes' signature tones, fixed. */
+/** pong's palette card: both themes' signature tones, fixed, and a grey to
+ *  finish each row. */
 export const THEME_SWATCHES: [number, number, number][][] = [
-  // fizx: accent, mauve, auburn
+  // fizx: accent, mauve, auburn; light grey
   [
     [122, 240, 205],
     [189, 168, 251],
     [178, 96, 138],
+    [201, 209, 217],
   ],
-  // upleb
+  // upleb; dark grey
   [
     [255, 182, 158],
     [255, 198, 117],
     [178, 96, 58],
+    [55, 60, 67],
   ],
 ];

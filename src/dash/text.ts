@@ -41,6 +41,16 @@ export function fontBox(font: string): { ascent: number; height: number } {
   return { ascent, height: ascent + descent };
 }
 
+/** How far the digits' own middle sits above the middle of the font's box,
+ *  which leaves room under the baseline for letters digits do not have. */
+export function digitRise(font: string): number {
+  const c = context();
+  c.font = font;
+  const m = c.measureText("0");
+  const { ascent, height } = fontBox(font);
+  return height / 2 - (ascent + (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2);
+}
+
 /** Greedy word-wrap to at most `maxLines` lines that each fit `maxW`; an
  *  over-long word is hard-truncated (pong's _wrap_lines). */
 export function wrapLines(font: string, text: string, maxW: number, maxLines = 2): string[] {

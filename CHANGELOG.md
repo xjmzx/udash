@@ -19,6 +19,14 @@
   phase rather than the nearest of eight emoji, and so are the up and down
   arrows.
 - **A thin strip heads each bottom card**, in the space the clock left.
+- **Wider cards beside the clock.** The palette and host cards are four
+  tiles across, not three, and the palette gains a light and a dark grey.
+  The clock sits on a black card like the host's, its digits a little
+  smaller to fit.
+- **A place for lnd.** The last services row reads LND / DOWN. It is a
+  placeholder; nothing checks for lnd yet.
+- **Today is a solid cell** on the clock and calendar views, with no tiles
+  showing through, and is tinted even with nothing on.
 
 ## 0.7.0 — 2026-12-08
 

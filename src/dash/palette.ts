@@ -42,6 +42,11 @@ export function readPalette(): Palette {
   };
 }
 
+/** The solid colour that `c` at a 0-255 alpha makes over `under`. */
+export function over(c: Rgb, under: Rgb, alpha: number): Rgb {
+  return c.map((v, i) => Math.round(under[i] + ((v - under[i]) * alpha) / 255)) as Rgb;
+}
+
 /** CSS colour from an RGB triple and pong's 0-255 alpha. */
 export function rgba(c: Rgb, alpha = 255): string {
   return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${+(alpha / 255).toFixed(4)})`;

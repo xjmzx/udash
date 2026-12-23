@@ -1,11 +1,8 @@
 //! Daemon status for the chain and network cards, ported from pong.
 //!
 //! Both halves of the services card show the same rows on every OS: BTCD,
-//! ELEC and BLOCK on the chain half, NGNX and TOR on the network half.
-//! (pong also checked openclaw's port; dropped 2026-10-24 as unused, which
-//! leaves the network half's third row free. A VPN check was considered for
-//! it and dropped on 2026-12-03; the row is held for a daemon worth
-//! watching, lnd the likeliest — see docs/plan.md, *Dropped*.)
+//! ELEC and BLOCK on the chain half, NGNX, TOR and LND on the network half.
+//! LND is a reserved place: nothing probes for it yet, see `lnd_row`.
 //!
 //! Linux reads `systemctl` state per unit. macOS reads `launchctl list`,
 //! which covers Homebrew services and hand-written launch agents alike, and
@@ -52,6 +49,12 @@ fn row(caption: &str, value: impl Into<String>, tone: Tone) -> Row {
     Row { caption: caption.to_string(), value: value.into(), tone }
 }
 
+/// lnd's place, held until there is one to watch. Nothing is probed: it
+/// always reads DOWN, in the quiet tone, so it does not look like a fault.
+fn lnd_row() -> Row {
+    row("LND", "DOWN", Tone::Muted)
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct ServicesState {
     pub chain: Vec<Row>,
@@ -64,7 +67,7 @@ impl ServicesState {
         let dash = |c: &str| row(c, "—", Tone::Muted);
         ServicesState {
             chain: vec![dash("BTCD"), dash("ELEC"), dash("BLOCK")],
-            net: vec![dash("NGNX"), dash("TOR")],
+            net: vec![dash("NGNX"), dash("TOR"), lnd_row()],
         }
     }
 }
@@ -232,7 +235,7 @@ mod backend {
         );
         ServicesState {
             chain: vec![btcd, elec, block_row(&info)],
-            net: vec![ngnx, tor],
+            net: vec![ngnx, tor, lnd_row()],
         }
     }
 }
@@ -282,7 +285,7 @@ mod backend {
         );
         ServicesState {
             chain: vec![btcd, elec, block_row(&info)],
-            net: vec![ngnx, tor],
+            net: vec![ngnx, tor, lnd_row()],
         }
     }
 }
@@ -361,6 +364,6 @@ mod tests {
         let s = ServicesState::starting();
         let caps = |rows: &[Row]| rows.iter().map(|r| r.caption.clone()).collect::<Vec<_>>();
         assert_eq!(caps(&s.chain), ["BTCD", "ELEC", "BLOCK"]);
-        assert_eq!(caps(&s.net), ["NGNX", "TOR"]);
+        assert_eq!(caps(&s.net), ["NGNX", "TOR", "LND"]);
     }
 }

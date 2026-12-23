@@ -86,12 +86,11 @@ Rust core with GTK4 + SwiftUI shells (about twice the UI work).
   shown without the relay name so a location is not given away. Dropped as
   an idea, not deferred.
 
-  **The free row stays free.** It is the bottom right of the band — the
-  network half's third row — and it is held for a service worth watching
-  rather than filled to make the card look even. **lnd** is the candidate:
-  the Bitcoin node is this Mac's own concern (see the machine notes), and a
-  daemon that is either up or not is exactly the shape the half already
-  draws. Nothing is designed for it yet.
+  **The free row is lnd's** (2026-12-23). It is the bottom right of the
+  band, the network half's third row, and it draws LND / DOWN as a
+  placeholder: nothing probes for lnd yet. When there is one to watch, give
+  it a unit and a launchd label beside the other daemons in `services.rs`,
+  in place of `lnd_row`.
 
 ## Symbols: flat, not emoji
 

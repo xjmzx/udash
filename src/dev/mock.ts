@@ -129,6 +129,7 @@ export function mockSnapshot(now = new Date()): Snapshot {
       net: [
         { caption: "NGNX", value: "UP", tone: "ok" },
         { caption: "TOR", value: "OFF", tone: "muted" },
+        { caption: "LND", value: "DOWN", tone: "muted" },
       ],
     },
     bitcoin: {

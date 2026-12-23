@@ -59,8 +59,8 @@ import {
   type Rect,
 } from "./geometry";
 import { Arrow, Moon } from "./icons";
-import { rgba, type Palette, type Rgb } from "./palette";
-import { FONTS, fontBox, textWidth, wrapLines } from "./text";
+import { over, rgba, type Palette, type Rgb } from "./palette";
+import { FONTS, digitRise, fontBox, textWidth, wrapLines } from "./text";
 
 export type View = "clock" | "calendar" | "calendars";
 
@@ -142,8 +142,8 @@ const Lattice = memo(function Lattice({
 });
 
 /** The group frames, drawn with the clock view's cards: they outline those
- *  cards, and a card spans three tile columns where a day cell spans two, so
- *  in the calendar view they cut across the day grid for nothing. */
+ *  cards, and in the calendar view they would cut across the day grid for
+ *  nothing. */
 const GroupOutlines = memo(function GroupOutlines({ pal }: { pal: Palette }) {
   return (
     <>
@@ -239,7 +239,7 @@ function HostCard({ pal, ident }: { pal: Palette; ident: Identity | null }) {
   );
 }
 
-/** Large focal time; the colon is pinned to the clock region's centre and
+/** Large focal time on the host card's black; the colon is pinned to the clock region's centre and
  *  blinks once a second (lit for the first half), so the screen visibly
  *  ticks between minute changes.
  *
@@ -247,7 +247,8 @@ function HostCard({ pal, ident }: { pal: Palette; ident: Identity | null }) {
  *  when it sits between digits, so splitting it out would drop it onto the
  *  baseline. The blink is a mask over the colon's strip instead. */
 function Clock({ pal, now }: { pal: Palette; now: Date }) {
-  const font = FONTS.clock(260);
+  // the largest that keeps 00:00, the widest time, TILE_INSET inside the card
+  const font = FONTS.clock(240);
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
   const lead = textWidth(font, hh);
@@ -273,7 +274,7 @@ function Clock({ pal, now }: { pal: Palette; now: Date }) {
       style={{
         position: "absolute",
         left: r.x + r.w / 2 - colon,
-        top: r.y + (r.h - height) / 2,
+        top: r.y + (r.h - height) / 2 + digitRise(font),
         font,
         lineHeight: `${height}px`,
         color: rgba(pal.accent),
@@ -309,9 +310,7 @@ const BAND = { value: 44, label: 32, unit: 24 };
 const MOON_SIZE = 36;
 
 /** A bottom-band card: label left in white, value right in its colour, each
- *  pair centred on its tile row (pong's _row_card). A card with fewer rows
- *  than the band has leaves its last tile row empty, which is what the
- *  network half wants. */
+ *  pair centred on its tile row (pong's _row_card). */
 function RowCard({ rect, rows, unit, pal }: { rect: Rect; rows: CardRow[]; unit?: string; pal: Palette }) {
   // every face in the band is the page's bold one: label, value and unit
   const labelFont = FONTS.clock(BAND.label);
@@ -480,7 +479,6 @@ function toneColor(t: Tone, pal: Palette): Rgb {
  *  columns. One outline, one tint, and both halves the same width. */
 function ServicesCard({ services, pal }: { services: Snapshot["services"]; pal: Palette }) {
   const row = (r: { caption: string; value: string; tone: Tone }) => ({ label: r.caption, value: r.value, color: toneColor(r.tone, pal) });
-  // the network half's third row is free since openclaw went
   return (
     <>
       <RowCard rect={half(RECTS.services, 0)} pal={pal} rows={services.chain.map(row)} />
@@ -583,7 +581,7 @@ function WeekStrip({ cal, pal, view, washPriority, now }: { cal: CalendarState; 
       const evs = cal.by_date[key] ?? [];
 
       // day wash: the first priority calendar with an event that day,
-      // else mauve for any event, else the background
+      // else mauve for any event, else the background; today always has one
       let wash: Rgb | null = null;
       for (const name of washPriority) {
         const hit = evs.find((e) => e.name === name);
@@ -592,13 +590,14 @@ function WeekStrip({ cal, pal, view, washPriority, now }: { cal: CalendarState; 
           break;
         }
       }
-      wash ??= evs.length ? pal.mauve : pal.bg;
+      wash ??= evs.length || delta === 0 ? pal.mauve : pal.bg;
       washes.push(
         <div
           key={`w-${key}`}
           style={{
             ...box({ x: tx - (GROUP_COLS - 1) * PITCH, y: ty, w: GROUP_W, h: GROUP_H }),
-            background: rgba(wash, dayWashAlpha(delta)),
+            // today is solid, so it is the one cell no mini-tiles show through
+            background: delta === 0 ? rgba(over(wash, pal.bg, A.todaySolid)) : rgba(wash, dayWashAlpha(delta)),
             borderRadius: HL_RADIUS,
           }}
         />,
@@ -1160,6 +1159,7 @@ export default function Dashboard({ snap, pal, ident }: { snap: Snapshot | null;
       {clockView && <CardTints pal={pal} />}
       {clockView && <PaletteCard />}
       {clockView && <HostCard pal={pal} ident={ident} />}
+      {clockView && <div data-clock-card style={{ ...box(RECTS.clock), background: rgba([0, 0, 0], A.hostcard), borderRadius: HL_RADIUS }} />}
       {clockView && <Clock pal={pal} now={now} />}
       {clockView && snap && <Cards snap={snap} pal={pal} />}
       {clockView && figures.length > 0 && <BitcoinRow items={figures} pal={pal} />}
